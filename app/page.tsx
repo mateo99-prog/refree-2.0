@@ -2289,7 +2289,6 @@ export default function RefFlow() {
   const [availableClipSpeeds, setAvailableClipSpeeds] = useState<number[]>([1]);
   const [clipPlaying, setClipPlaying] = useState(false);
   const [clipError, setClipError] = useState("");
-  const [clipExpanded, setClipExpanded] = useState(false);
   const [analysisFullscreen, setAnalysisFullscreen] = useState(false);
   const playerMountRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<YouTubePlayer | null>(null);
@@ -2779,7 +2778,6 @@ export default function RefFlow() {
     setClipSpeed(selectedGame?.clip?.speed ?? 1);
     setClipPlaying(false);
     setClipError("");
-    setClipExpanded(false);
   }, [selectedGame?.id]);
   useEffect(() => {
     if (!playerReady || !clipPlaying || !selectedGame?.clip) return;
@@ -2879,7 +2877,6 @@ export default function RefFlow() {
     playerRef.current?.pauseVideo();
   };
   const toggleAnalysisFullscreen = async () => {
-    setClipExpanded(false);
     if (analysisFullscreen) {
       if (document.fullscreenElement)
         await document.exitFullscreen().catch(() => undefined);
@@ -5008,9 +5005,6 @@ export default function RefFlow() {
                             <Clock3 /> Capturar instante actual
                           </button>
                           <div className="clip-toolbar">
-                            <button type="button" className="clip-toggle" aria-expanded={clipExpanded} onClick={() => setClipExpanded(!clipExpanded)}>
-                              Clip en bucle {clipExpanded ? "−" : "+"}
-                            </button>
                             <label>Velocidad
                               <select value={availableClipSpeeds.includes(clipSpeed) ? clipSpeed : Math.min(...availableClipSpeeds)} onChange={(event) => changeClipSpeed(Number(event.target.value))}>
                                 {availableClipSpeeds.map((speed) => <option key={speed} value={speed}>{speed}×</option>)}
@@ -5027,7 +5021,7 @@ export default function RefFlow() {
                             {timeLabel(manualMinute * 60 + manualSecond)}
                           </strong>
                         </div>
-                        <div className={`clip-controls ${clipExpanded ? "expanded" : ""}`}>
+                        <div className="clip-controls">
                           <div className="clip-controls-heading">
                             <strong>Clip en bucle</strong>
                             <span>Marca el tramo que quieres revisar repetidamente.</span>

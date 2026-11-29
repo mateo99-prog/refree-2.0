@@ -1674,7 +1674,7 @@ svg {
   display: none;
 }
 .analysis-stage.analysis-fullscreen .clip-toolbar,
-.analysis-stage:fullscreen .clip-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.analysis-stage:fullscreen .clip-toolbar { display: flex; align-items: center; flex: 0 0 auto; flex-wrap: nowrap; gap: 8px; white-space: nowrap; }
 .analysis-stage.analysis-fullscreen .clip-toolbar label,
 .analysis-stage:fullscreen .clip-toolbar label { display: flex; align-items: center; gap: 6px; font-size: 14px; }
 .analysis-stage.analysis-fullscreen .clip-toolbar select,
@@ -1688,9 +1688,11 @@ svg {
 .analysis-stage.analysis-fullscreen .clip-toolbar svg,
 .analysis-stage:fullscreen .clip-toolbar svg { width: 15px; height: 15px; vertical-align: middle; }
 .analysis-stage.analysis-fullscreen .capture-bar,
-.analysis-stage:fullscreen .capture-bar { flex-wrap: wrap; height: auto; max-height: 28dvh; overflow: auto; }
-.analysis-stage.analysis-fullscreen .clip-controls:not(.expanded),
-.analysis-stage:fullscreen .clip-controls:not(.expanded) { display: none; }
+.analysis-stage:fullscreen .capture-bar { flex-wrap: nowrap; height: auto; max-height: none; overflow-x: auto; overflow-y: hidden; gap: 8px; white-space: nowrap; }
+.analysis-stage.analysis-fullscreen .capture-bar > *,
+.analysis-stage:fullscreen .capture-bar > * { flex-shrink: 0; }
+.analysis-stage.analysis-fullscreen .clip-controls,
+.analysis-stage:fullscreen .clip-controls { display: none; }
 .analysis-stage.analysis-fullscreen .clip-controls .clip-actions,
 .analysis-stage:fullscreen .clip-controls .clip-actions,
 .analysis-stage.analysis-fullscreen .clip-controls-row label:last-child,
@@ -4315,9 +4317,7 @@ svg {
 
 @media (max-width: 750px) {
   .analysis-stage.analysis-fullscreen .capture-bar,
-  .analysis-stage:fullscreen .capture-bar { flex-wrap: wrap; max-height: 35dvh; overflow: auto; }
+  .analysis-stage:fullscreen .capture-bar { flex-wrap: nowrap; max-height: none; overflow-x: auto; overflow-y: hidden; }
   .analysis-stage.analysis-fullscreen .clip-toolbar,
-  .analysis-stage:fullscreen .clip-toolbar { width: 100%; }
-  .analysis-stage.analysis-fullscreen .clip-controls,
-  .analysis-stage:fullscreen .clip-controls { bottom: 36dvh; }
+  .analysis-stage:fullscreen .clip-toolbar { width: auto; }
 }
