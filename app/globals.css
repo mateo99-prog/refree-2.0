@@ -1501,6 +1501,19 @@ svg {
   font-variant-numeric: tabular-nums;
   font-size: 20px;
 }
+.clip-controls { padding: 16px 17px; border-top: 1px solid #e4eaf1; background: #fff; }
+.clip-controls-heading { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; margin-bottom: 12px; }
+.clip-controls-heading strong { font-size: 16px; }
+.clip-controls-heading span { color: #63748b; font-size: 14px; }
+.clip-controls-row, .clip-actions { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; }
+.clip-controls-row label { display: grid; gap: 5px; color: #52647e; font-size: 14px; }
+.clip-controls-row input, .clip-controls-row select { width: 98px; height: 38px; padding: 0 8px; border: 1px solid #c8d9f4; border-radius: 8px; background: #fff; color: #172b4d; font-size: 14px; }
+.clip-controls-row button, .clip-actions button { min-height: 38px; padding: 7px 11px; border: 1px solid #c8d9f4; border-radius: 8px; background: #edf4ff; color: #0b5cff; font-size: 14px; font-weight: 700; cursor: pointer; }
+.clip-actions { margin-top: 12px; align-items: center; }
+.clip-actions button:first-child { background: #0b5cff; color: #fff; }
+.clip-actions button:disabled { opacity: .5; cursor: not-allowed; }
+.clip-actions svg { width: 15px; height: 15px; vertical-align: middle; }
+.clip-actions small { font-size: 14px; }
 .note-box {
   display: flex;
   gap: 9px;
@@ -1658,6 +1671,28 @@ svg {
 .analysis-stage.analysis-fullscreen .note-box,
 .analysis-stage:fullscreen .note-box {
   display: none;
+}
+.analysis-stage.analysis-fullscreen .clip-controls,
+.analysis-stage:fullscreen .clip-controls {
+  position: absolute;
+  z-index: 6;
+  left: 18px;
+  bottom: 78px;
+  width: min(610px, calc(67vw - 54px));
+  max-height: 36dvh;
+  overflow: auto;
+  border: 1px solid rgba(255,255,255,.2);
+  border-radius: 12px;
+  background: rgba(3,10,24,.94);
+  color: #fff;
+}
+.analysis-stage.analysis-fullscreen .clip-controls label,
+.analysis-stage:fullscreen .clip-controls label,
+.analysis-stage.analysis-fullscreen .clip-controls-heading span,
+.analysis-stage:fullscreen .clip-controls-heading span { color: #d4dfef; }
+@media (max-width: 750px) {
+  .analysis-stage.analysis-fullscreen .clip-controls,
+  .analysis-stage:fullscreen .clip-controls { left: 8px; bottom: 68px; width: calc(100% - 16px); max-height: 24dvh; }
 }
 .analysis-stage.analysis-fullscreen .quick-tags,
 .analysis-stage:fullscreen .quick-tags {

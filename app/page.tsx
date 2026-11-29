@@ -157,6 +157,7 @@ type RecordedGame = {
   matchId?: string;
   createdAt: string;
   annotations: VideoAnnotation[];
+  clip?: { start: number; end: number; speed: number };
 };
 type SeasonStatus = "open" | "closed";
 type RateSheetMeta = {
@@ -2207,6 +2208,10 @@ function VideoDialog({
 type YouTubePlayer = {
   getCurrentTime: () => number;
   seekTo: (seconds: number, allowSeekAhead: boolean) => void;
+  playVideo: () => void;
+  pauseVideo: () => void;
+  setPlaybackRate: (rate: number) => void;
+  getAvailablePlaybackRates: () => number[];
   destroy: () => void;
 };
 type YouTubeWindow = Window & {
@@ -2216,7 +2221,7 @@ type YouTubeWindow = Window & {
       options: {
         videoId: string;
         playerVars: Record<string, number>;
-        events: { onReady: () => void };
+        events: { onReady: () => void; onStateChange?: () => void };
       },
     ) => YouTubePlayer;
   };
@@ -2278,6 +2283,12 @@ export default function RefFlow() {
   const [manualSecond, setManualSecond] = useState(0);
   const [annotationNote, setAnnotationNote] = useState("");
   const [playerReady, setPlayerReady] = useState(false);
+  const [clipStart, setClipStart] = useState(0);
+  const [clipEnd, setClipEnd] = useState(0);
+  const [clipSpeed, setClipSpeed] = useState(1);
+  const [availableClipSpeeds, setAvailableClipSpeeds] = useState<number[]>([1]);
+  const [clipPlaying, setClipPlaying] = useState(false);
+  const [clipError, setClipError] = useState("");
   const [analysisFullscreen, setAnalysisFullscreen] = useState(false);
   const playerMountRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<YouTubePlayer | null>(null);
@@ -2722,6 +2733,7 @@ export default function RefFlow() {
       return;
     let cancelled = false;
     setPlayerReady(false);
+    setAvailableClipSpeeds([1]);
     playerRef.current?.destroy();
     playerMountRef.current.innerHTML = "";
     const createPlayer = () => {
@@ -2730,7 +2742,14 @@ export default function RefFlow() {
       playerRef.current = new ytWindow.YT.Player(playerMountRef.current, {
         videoId: selectedGame.youtubeId,
         playerVars: { rel: 0, modestbranding: 1, playsinline: 1 },
-        events: { onReady: () => setPlayerReady(true) },
+        events: { onReady: () => {
+          const rates = playerRef.current?.getAvailablePlaybackRates() || [1];
+          setAvailableClipSpeeds(rates.length ? rates : [1]);
+          setPlayerReady(true);
+        }, onStateChange: () => {
+          const rates = playerRef.current?.getAvailablePlaybackRates() || [1];
+          setAvailableClipSpeeds(rates.length ? rates : [1]);
+        } },
       });
     };
     const ytWindow = window as YouTubeWindow;
@@ -2752,6 +2771,27 @@ export default function RefFlow() {
       playerRef.current = null;
     };
   }, [selectedGame?.id, selectedGame?.youtubeId, view]);
+
+  useEffect(() => {
+    setClipStart(selectedGame?.clip?.start ?? 0);
+    setClipEnd(selectedGame?.clip?.end ?? 0);
+    setClipSpeed(selectedGame?.clip?.speed ?? 1);
+    setClipPlaying(false);
+    setClipError("");
+  }, [selectedGame?.id]);
+  useEffect(() => {
+    if (!playerReady || !clipPlaying || !selectedGame?.clip) return;
+    const { start, end, speed } = selectedGame.clip;
+    playerRef.current?.setPlaybackRate(speed);
+    const timer = window.setInterval(() => {
+      const current = playerRef.current?.getCurrentTime();
+      if (current !== undefined && (current >= end || current < start - 0.5)) {
+        playerRef.current?.seekTo(start, true);
+        playerRef.current?.playVideo();
+      }
+    }, 150);
+    return () => window.clearInterval(timer);
+  }, [playerReady, clipPlaying, selectedGame?.id, selectedGame?.clip]);
 
   const currentSeconds = () =>
     playerReady && playerRef.current
@@ -2786,10 +2826,42 @@ export default function RefFlow() {
     setManualSecond(seconds % 60);
   };
   const seekTo = (seconds: number) => {
+    setClipPlaying(false);
     const replayFrom = Math.max(0, seconds - 3);
     playerRef.current?.seekTo(replayFrom, true);
     setManualMinute(Math.floor(replayFrom / 60));
     setManualSecond(replayFrom % 60);
+  };
+  const saveClip = () => {
+    if (!selectedGame) return;
+    const start = Math.max(0, Math.floor(clipStart));
+    const end = Math.max(0, Math.floor(clipEnd));
+    if (end <= start) {
+      setClipError("El final debe ser posterior al inicio del clip.");
+      return;
+    }
+    const speed = availableClipSpeeds.includes(clipSpeed) ? clipSpeed : Math.min(...availableClipSpeeds);
+    const clip = { start, end, speed };
+    setClipSpeed(speed);
+    setData((current) => ({
+      ...current,
+      recordedGames: current.recordedGames.map((game) =>
+        game.id === selectedGame.id ? { ...game, clip } : game,
+      ),
+    }));
+    setClipError("");
+    setClipPlaying(true);
+    playerRef.current?.seekTo(start, true);
+    playerRef.current?.setPlaybackRate(speed);
+    playerRef.current?.playVideo();
+  };
+  const stepClip = (delta: number) => {
+    setClipPlaying(false);
+    playerRef.current?.pauseVideo();
+    const next = Math.max(0, (playerRef.current?.getCurrentTime() || 0) + delta);
+    playerRef.current?.seekTo(next, true);
+    setManualMinute(Math.floor(next / 60));
+    setManualSecond(Math.floor(next % 60));
   };
   const toggleAnalysisFullscreen = async () => {
     if (analysisFullscreen) {
@@ -4922,6 +4994,56 @@ export default function RefFlow() {
                           <strong>
                             {timeLabel(manualMinute * 60 + manualSecond)}
                           </strong>
+                        </div>
+                        <div className="clip-controls">
+                          <div className="clip-controls-heading">
+                            <strong>Clip en bucle</strong>
+                            <span>Marca el tramo que quieres revisar repetidamente.</span>
+                          </div>
+                          <div className="clip-controls-row">
+                            <label>Inicio (seg)
+                              <input type="number" min="0" value={clipStart}
+                                onChange={(event) => setClipStart(Math.max(0, Number(event.target.value) || 0))} />
+                            </label>
+                            <button type="button" onClick={() => setClipStart(currentSeconds())}>
+                              Marcar inicio · {timeLabel(clipStart)}
+                            </button>
+                            <label>Final (seg)
+                              <input type="number" min="0" value={clipEnd}
+                                onChange={(event) => setClipEnd(Math.max(0, Number(event.target.value) || 0))} />
+                            </label>
+                            <button type="button" onClick={() => setClipEnd(currentSeconds())}>
+                              Marcar final · {timeLabel(clipEnd)}
+                            </button>
+                            <label>Velocidad
+                              <select value={availableClipSpeeds.includes(clipSpeed) ? clipSpeed : Math.min(...availableClipSpeeds)} onChange={(event) => {
+                                const speed = Number(event.target.value);
+                                setClipSpeed(speed);
+                                if (clipPlaying && selectedGame.clip) {
+                                  playerRef.current?.setPlaybackRate(speed);
+                                  setData((current) => ({ ...current, recordedGames: current.recordedGames.map((game) =>
+                                    game.id === selectedGame.id && game.clip ? { ...game, clip: { ...game.clip, speed } } : game,
+                                  ) }));
+                                }
+                              }}>
+                                {availableClipSpeeds.map((speed) =>
+                                  <option key={speed} value={speed}>{speed}×</option>) }
+                              </select>
+                            </label>
+                          </div>
+                          <div className="clip-actions">
+                            <button type="button" onClick={saveClip} disabled={!playerReady}>
+                              <Play /> {selectedGame.clip ? "Actualizar y repetir clip" : "Crear y repetir clip"}
+                            </button>
+                            {clipPlaying && <button type="button" onClick={() => {
+                              setClipPlaying(false);
+                              playerRef.current?.pauseVideo();
+                            }}>Detener clip</button>}
+                            <button type="button" disabled={!playerReady} onClick={() => stepClip(-0.1)}>Retroceder 0,1 s</button>
+                            <button type="button" disabled={!playerReady} onClick={() => stepClip(0.1)}>Avanzar 0,1 s</button>
+                            {!playerReady && <small>Espera a que cargue el vídeo.</small>}
+                            {clipError && <small role="alert" className="form-error">{clipError}</small>}
+                          </div>
                         </div>
                         <div className="note-box">
                           <textarea
