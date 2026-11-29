@@ -5235,7 +5235,6 @@ export default function RefFlow() {
                           ))}
                         </div>
                       </section>
-                    </div>
                     <section className="panel annotations-panel">
                       <div className="panel-heading">
                         <div>
@@ -5324,6 +5323,7 @@ export default function RefFlow() {
                         </div>
                       )}
                     </section>
+                    </div>
                   </div>
                 )}
               </div>
