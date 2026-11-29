@@ -2845,7 +2845,7 @@ export default function RefFlow() {
     if (remoteChannelRef.current)
       void remoteChannelRef.current.send({ type: "broadcast", event: "command", payload: command });
   };
-  const openRemoteVideo = () => {
+  const openRemoteVideo = (destination: "window" | "link") => {
     if (!selectedGame || !viewer) return;
     const id = crypto.randomUUID();
     const url = new URL("/video-remote", window.location.origin);
@@ -2857,7 +2857,10 @@ export default function RefFlow() {
     setPlayerReady(false);
     setRemoteStatus("connecting");
     setRemoteSession({ id, gameId: selectedGame.id });
-    window.open(url.toString(), "_blank", "noopener,noreferrer");
+    if (destination === "window") window.open(url.toString(), "_blank", "noopener,noreferrer");
+    else void navigator.clipboard.writeText(url.toString())
+      .then(() => setNotice("Enlace copiado. Ábrelo en el otro dispositivo con tu misma cuenta de RefFlow."))
+      .catch(() => setNotice(`Copia este enlace: ${url.toString()}`));
   };
   const copyRemoteVideoLink = async () => {
     if (!remoteSession) return;
@@ -5019,8 +5022,13 @@ export default function RefFlow() {
                           </div>
                           <div className="player-heading-actions">
                             {remoteSession?.gameId !== selectedGame.id && (
-                              <button type="button" className="fullscreen-toggle" onClick={openRemoteVideo}>
+                              <button type="button" className="fullscreen-toggle" onClick={() => openRemoteVideo("window")}>
                                 <ExternalLink /> <span>Vídeo en otra pantalla</span>
+                              </button>
+                            )}
+                            {remoteSession?.gameId !== selectedGame.id && (
+                              <button type="button" className="fullscreen-toggle" onClick={() => openRemoteVideo("link")}>
+                                <ExternalLink /> <span>Vídeo en otro dispositivo</span>
                               </button>
                             )}
                             <button
