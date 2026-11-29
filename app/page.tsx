@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import type { Session } from "@supabase/supabase-js";
+import type { RealtimeChannel, Session } from "@supabase/supabase-js";
 import {
   BarChart3,
   Bell,
@@ -70,6 +70,7 @@ import {
 } from "@/lib/fbclm-rates";
 import type { ParsedRateSheet } from "@/lib/fbclm-rates";
 import { supabase } from "@/lib/supabase";
+import { videoChannelTopic, type VideoCommand, type VideoPlaybackState } from "@/lib/video-sync";
 import {
   findMatchForVideoTitle,
   findRecordedGameForMatch,
@@ -2289,6 +2290,11 @@ export default function RefFlow() {
   const [availableClipSpeeds, setAvailableClipSpeeds] = useState<number[]>([1]);
   const [clipPlaying, setClipPlaying] = useState(false);
   const [clipError, setClipError] = useState("");
+  const [remoteSession, setRemoteSession] = useState<{ id: string; gameId: string } | null>(null);
+  const [remoteStatus, setRemoteStatus] = useState<"connecting" | "ready" | "error">("connecting");
+  const [remotePlaying, setRemotePlaying] = useState(false);
+  const remoteTimeRef = useRef(0);
+  const remoteChannelRef = useRef<RealtimeChannel | null>(null);
   const [analysisFullscreen, setAnalysisFullscreen] = useState(false);
   const playerMountRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<YouTubePlayer | null>(null);
@@ -2707,6 +2713,47 @@ export default function RefFlow() {
       queueMicrotask(() => setSelectedGameId(selectedGame.id));
   }, [selectedGame, selectedGameId]);
   useEffect(() => {
+    if (!remoteSession || !viewer || remoteSession.gameId !== selectedGame?.id) return;
+    let active = true;
+    const channel = supabase.channel(videoChannelTopic(viewer.userId, remoteSession.id), {
+      config: { private: true },
+    });
+    remoteChannelRef.current = channel;
+    channel.on("broadcast", { event: "playback" }, ({ payload }) => {
+      if (!active) return;
+      const state = payload as VideoPlaybackState;
+      if (!Number.isFinite(state.seconds)) return;
+      remoteTimeRef.current = state.seconds;
+      setManualMinute(Math.floor(state.seconds / 60));
+      setManualSecond(Math.floor(state.seconds % 60));
+      setRemotePlaying(Boolean(state.playing));
+      setPlayerReady(true);
+      if (Array.isArray(state.rates) && state.rates.length)
+        setAvailableClipSpeeds(state.rates.filter((rate) => Number.isFinite(rate) && rate > 0));
+    });
+    channel.on("broadcast", { event: "request" }, () => {
+      void channel.send({ type: "broadcast", event: "hello", payload: {
+        videoId: selectedGame.youtubeId,
+        title: selectedGame.title,
+        seconds: remoteTimeRef.current,
+      } });
+    });
+    channel.subscribe((status) => {
+      if (!active) return;
+      setRemoteStatus(status === "SUBSCRIBED" ? "ready" : status === "CHANNEL_ERROR" || status === "TIMED_OUT" ? "error" : "connecting");
+      if (status === "SUBSCRIBED") void channel.send({ type: "broadcast", event: "hello", payload: {
+        videoId: selectedGame.youtubeId,
+        title: selectedGame.title,
+        seconds: remoteTimeRef.current,
+      } });
+    });
+    return () => {
+      active = false;
+      if (remoteChannelRef.current === channel) remoteChannelRef.current = null;
+      void supabase.removeChannel(channel);
+    };
+  }, [remoteSession, viewer?.userId, selectedGame?.id]);
+  useEffect(() => {
     const onFullscreenChange = () => {
       if (document.fullscreenElement === analysisStageRef.current)
         setAnalysisFullscreen(true);
@@ -2728,6 +2775,7 @@ export default function RefFlow() {
     if (
       view !== "grabados" ||
       !selectedGame?.youtubeId ||
+      (remoteSession?.gameId === selectedGame.id) ||
       !playerMountRef.current
     )
       return;
@@ -2770,7 +2818,7 @@ export default function RefFlow() {
       playerRef.current?.destroy();
       playerRef.current = null;
     };
-  }, [selectedGame?.id, selectedGame?.youtubeId, view]);
+  }, [selectedGame?.id, selectedGame?.youtubeId, view, remoteSession?.gameId]);
 
   useEffect(() => {
     setClipStart(selectedGame?.clip?.start ?? 0);
@@ -2780,7 +2828,7 @@ export default function RefFlow() {
     setClipError("");
   }, [selectedGame?.id]);
   useEffect(() => {
-    if (!playerReady || !clipPlaying || !selectedGame?.clip) return;
+    if (!playerReady || !clipPlaying || !selectedGame?.clip || remoteSession?.gameId === selectedGame.id) return;
     const { start, end, speed } = selectedGame.clip;
     playerRef.current?.setPlaybackRate(speed);
     const timer = window.setInterval(() => {
@@ -2791,9 +2839,43 @@ export default function RefFlow() {
       }
     }, 150);
     return () => window.clearInterval(timer);
-  }, [playerReady, clipPlaying, selectedGame?.id, selectedGame?.clip]);
+  }, [playerReady, clipPlaying, selectedGame?.id, selectedGame?.clip, remoteSession?.gameId]);
+
+  const sendRemoteCommand = (command: VideoCommand) => {
+    if (remoteChannelRef.current)
+      void remoteChannelRef.current.send({ type: "broadcast", event: "command", payload: command });
+  };
+  const openRemoteVideo = () => {
+    if (!selectedGame || !viewer) return;
+    const id = crypto.randomUUID();
+    const url = new URL("/video-remote", window.location.origin);
+    url.searchParams.set("game", selectedGame.id);
+    url.searchParams.set("session", id);
+    remoteTimeRef.current = playerRef.current?.getCurrentTime() || 0;
+    playerRef.current?.pauseVideo();
+    setClipPlaying(false);
+    setPlayerReady(false);
+    setRemoteStatus("connecting");
+    setRemoteSession({ id, gameId: selectedGame.id });
+    window.open(url.toString(), "_blank", "noopener,noreferrer");
+  };
+  const copyRemoteVideoLink = async () => {
+    if (!remoteSession) return;
+    const url = new URL("/video-remote", window.location.origin);
+    url.searchParams.set("game", remoteSession.gameId);
+    url.searchParams.set("session", remoteSession.id);
+    try {
+      await navigator.clipboard.writeText(url.toString());
+      setNotice("Enlace copiado. Ábrelo en el otro dispositivo e inicia sesión con tu misma cuenta.");
+    } catch {
+      setNotice(`Copia este enlace: ${url.toString()}`);
+    }
+  };
 
   const currentSeconds = () =>
+    remoteSession?.gameId === selectedGame?.id && playerReady
+      ? Math.floor(remoteTimeRef.current)
+      :
     playerReady && playerRef.current
       ? Math.floor(playerRef.current.getCurrentTime())
       : Math.max(0, manualMinute * 60 + manualSecond);
@@ -2828,6 +2910,7 @@ export default function RefFlow() {
   const seekTo = (seconds: number) => {
     setClipPlaying(false);
     const replayFrom = Math.max(0, seconds - 3);
+    if (remoteSession?.gameId === selectedGame?.id) sendRemoteCommand({ action: "seek", seconds: replayFrom });
     playerRef.current?.seekTo(replayFrom, true);
     setManualMinute(Math.floor(replayFrom / 60));
     setManualSecond(replayFrom % 60);
@@ -2851,20 +2934,26 @@ export default function RefFlow() {
     }));
     setClipError("");
     setClipPlaying(true);
+    if (remoteSession?.gameId === selectedGame.id) {
+      sendRemoteCommand({ action: "clip", ...clip });
+      return;
+    }
     playerRef.current?.seekTo(start, true);
     playerRef.current?.setPlaybackRate(speed);
     playerRef.current?.playVideo();
   };
   const stepClip = (delta: number) => {
     setClipPlaying(false);
+    if (remoteSession?.gameId === selectedGame?.id) sendRemoteCommand({ action: "step", delta });
     playerRef.current?.pauseVideo();
-    const next = Math.max(0, (playerRef.current?.getCurrentTime() || 0) + delta);
+    const next = Math.max(0, (remoteSession?.gameId === selectedGame?.id ? remoteTimeRef.current : playerRef.current?.getCurrentTime() || 0) + delta);
     playerRef.current?.seekTo(next, true);
     setManualMinute(Math.floor(next / 60));
     setManualSecond(Math.floor(next % 60));
   };
   const changeClipSpeed = (speed: number) => {
     setClipSpeed(speed);
+    if (remoteSession?.gameId === selectedGame?.id) sendRemoteCommand({ action: "speed", speed });
     if (clipPlaying && selectedGame?.clip) {
       playerRef.current?.setPlaybackRate(speed);
       setData((current) => ({ ...current, recordedGames: current.recordedGames.map((game) =>
@@ -2874,6 +2963,7 @@ export default function RefFlow() {
   };
   const stopClip = () => {
     setClipPlaying(false);
+    if (remoteSession?.gameId === selectedGame?.id) sendRemoteCommand({ action: "stop" });
     playerRef.current?.pauseVideo();
   };
   const toggleAnalysisFullscreen = async () => {
@@ -4886,7 +4976,7 @@ export default function RefFlow() {
                 />
               </div>
             ) : (
-              <div className="video-workspace">
+              <div className={`video-workspace ${remoteSession?.gameId === selectedGame?.id ? "remote-workspace" : ""}`}>
                 <aside className="panel video-library">
                   <div className="video-library-title">
                     <div>
@@ -4902,7 +4992,7 @@ export default function RefFlow() {
                     <button
                       key={game.id}
                       className={selectedGame?.id === game.id ? "active" : ""}
-                      onClick={() => setSelectedGameId(game.id)}
+                      onClick={() => { sendRemoteCommand({ action: "stop" }); setRemoteSession(null); setSelectedGameId(game.id); }}
                     >
                       <span className="video-list-icon">
                         <Play />
@@ -4919,7 +5009,7 @@ export default function RefFlow() {
                   <div className="analyzer-main">
                     <div
                       ref={analysisStageRef}
-                      className={`analysis-stage ${analysisFullscreen ? "analysis-fullscreen" : ""}`}
+                      className={`analysis-stage ${analysisFullscreen ? "analysis-fullscreen" : ""} ${remoteSession?.gameId === selectedGame.id ? "remote-mode" : ""}`}
                     >
                       <section className="panel player-panel">
                         <div className="player-heading">
@@ -4928,6 +5018,11 @@ export default function RefFlow() {
                             <h3>{selectedGame.title}</h3>
                           </div>
                           <div className="player-heading-actions">
+                            {remoteSession?.gameId !== selectedGame.id && (
+                              <button type="button" className="fullscreen-toggle" onClick={openRemoteVideo}>
+                                <ExternalLink /> <span>Vídeo en otra pantalla</span>
+                              </button>
+                            )}
                             <button
                               className="fullscreen-toggle"
                               onClick={toggleAnalysisFullscreen}
@@ -4957,6 +5052,13 @@ export default function RefFlow() {
                             </a>
                           </div>
                         </div>
+                        {remoteSession?.gameId === selectedGame.id && (
+                          <div className="remote-session-bar">
+                            <span>{remoteStatus === "error" ? "No se pudo conectar la sesión" : remotePlaying ? "Vídeo reproduciéndose en otra pantalla" : remoteStatus === "ready" ? "Esperando al reproductor" : "Conectando con la otra pantalla…"}</span>
+                            <button type="button" onClick={copyRemoteVideoLink}>Copiar enlace para otro dispositivo</button>
+                            <button type="button" onClick={() => { sendRemoteCommand({ action: "stop" }); setRemoteSession(null); setPlayerReady(false); }}>Volver al vídeo aquí</button>
+                          </div>
+                        )}
                         <div className="youtube-frame">
                           <div ref={playerMountRef} />
                         </div>
