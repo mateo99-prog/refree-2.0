@@ -2289,6 +2289,7 @@ export default function RefFlow() {
   const [availableClipSpeeds, setAvailableClipSpeeds] = useState<number[]>([1]);
   const [clipPlaying, setClipPlaying] = useState(false);
   const [clipError, setClipError] = useState("");
+  const [clipExpanded, setClipExpanded] = useState(false);
   const [analysisFullscreen, setAnalysisFullscreen] = useState(false);
   const playerMountRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<YouTubePlayer | null>(null);
@@ -2778,6 +2779,7 @@ export default function RefFlow() {
     setClipSpeed(selectedGame?.clip?.speed ?? 1);
     setClipPlaying(false);
     setClipError("");
+    setClipExpanded(false);
   }, [selectedGame?.id]);
   useEffect(() => {
     if (!playerReady || !clipPlaying || !selectedGame?.clip) return;
@@ -2863,7 +2865,21 @@ export default function RefFlow() {
     setManualMinute(Math.floor(next / 60));
     setManualSecond(Math.floor(next % 60));
   };
+  const changeClipSpeed = (speed: number) => {
+    setClipSpeed(speed);
+    if (clipPlaying && selectedGame?.clip) {
+      playerRef.current?.setPlaybackRate(speed);
+      setData((current) => ({ ...current, recordedGames: current.recordedGames.map((game) =>
+        game.id === selectedGame.id && game.clip ? { ...game, clip: { ...game.clip, speed } } : game,
+      ) }));
+    }
+  };
+  const stopClip = () => {
+    setClipPlaying(false);
+    playerRef.current?.pauseVideo();
+  };
   const toggleAnalysisFullscreen = async () => {
+    setClipExpanded(false);
     if (analysisFullscreen) {
       if (document.fullscreenElement)
         await document.exitFullscreen().catch(() => undefined);
@@ -4991,11 +5007,27 @@ export default function RefFlow() {
                           >
                             <Clock3 /> Capturar instante actual
                           </button>
+                          <div className="clip-toolbar">
+                            <button type="button" className="clip-toggle" aria-expanded={clipExpanded} onClick={() => setClipExpanded(!clipExpanded)}>
+                              Clip en bucle {clipExpanded ? "−" : "+"}
+                            </button>
+                            <label>Velocidad
+                              <select value={availableClipSpeeds.includes(clipSpeed) ? clipSpeed : Math.min(...availableClipSpeeds)} onChange={(event) => changeClipSpeed(Number(event.target.value))}>
+                                {availableClipSpeeds.map((speed) => <option key={speed} value={speed}>{speed}×</option>)}
+                              </select>
+                            </label>
+                            <button type="button" className="clip-play" onClick={saveClip} disabled={!playerReady}>
+                              <Play /> {selectedGame.clip ? "Repetir clip" : "Crear y repetir clip"}
+                            </button>
+                            {clipPlaying && <button type="button" onClick={stopClip}>Detener</button>}
+                            <button type="button" disabled={!playerReady} onClick={() => stepClip(-0.1)}>Retroceder 0,1 s</button>
+                            <button type="button" disabled={!playerReady} onClick={() => stepClip(0.1)}>Avanzar 0,1 s</button>
+                          </div>
                           <strong>
                             {timeLabel(manualMinute * 60 + manualSecond)}
                           </strong>
                         </div>
-                        <div className="clip-controls">
+                        <div className={`clip-controls ${clipExpanded ? "expanded" : ""}`}>
                           <div className="clip-controls-heading">
                             <strong>Clip en bucle</strong>
                             <span>Marca el tramo que quieres revisar repetidamente.</span>
@@ -5016,16 +5048,7 @@ export default function RefFlow() {
                               Marcar final · {timeLabel(clipEnd)}
                             </button>
                             <label>Velocidad
-                              <select value={availableClipSpeeds.includes(clipSpeed) ? clipSpeed : Math.min(...availableClipSpeeds)} onChange={(event) => {
-                                const speed = Number(event.target.value);
-                                setClipSpeed(speed);
-                                if (clipPlaying && selectedGame.clip) {
-                                  playerRef.current?.setPlaybackRate(speed);
-                                  setData((current) => ({ ...current, recordedGames: current.recordedGames.map((game) =>
-                                    game.id === selectedGame.id && game.clip ? { ...game, clip: { ...game.clip, speed } } : game,
-                                  ) }));
-                                }
-                              }}>
+                              <select value={availableClipSpeeds.includes(clipSpeed) ? clipSpeed : Math.min(...availableClipSpeeds)} onChange={(event) => changeClipSpeed(Number(event.target.value))}>
                                 {availableClipSpeeds.map((speed) =>
                                   <option key={speed} value={speed}>{speed}×</option>) }
                               </select>
@@ -5035,10 +5058,7 @@ export default function RefFlow() {
                             <button type="button" onClick={saveClip} disabled={!playerReady}>
                               <Play /> {selectedGame.clip ? "Actualizar y repetir clip" : "Crear y repetir clip"}
                             </button>
-                            {clipPlaying && <button type="button" onClick={() => {
-                              setClipPlaying(false);
-                              playerRef.current?.pauseVideo();
-                            }}>Detener clip</button>}
+                            {clipPlaying && <button type="button" onClick={stopClip}>Detener clip</button>}
                             <button type="button" disabled={!playerReady} onClick={() => stepClip(-0.1)}>Retroceder 0,1 s</button>
                             <button type="button" disabled={!playerReady} onClick={() => stepClip(0.1)}>Avanzar 0,1 s</button>
                             {!playerReady && <small>Espera a que cargue el vídeo.</small>}
