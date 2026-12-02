@@ -24,6 +24,7 @@ import {
   Menu,
   MessageCircle,
   Minimize2,
+  Moon,
   Pencil,
   Play,
   Plus,
@@ -31,6 +32,7 @@ import {
   Settings,
   ShieldCheck,
   Shirt,
+  Sun,
   Tag,
   TimerReset,
   Trash2,
@@ -208,6 +210,7 @@ type AppData = {
     username: string;
     profileImage: string;
     shirtColors: ShirtColors;
+    theme?: "dark" | "light";
   };
 };
 type Viewer = {
@@ -482,6 +485,7 @@ const sampleData: AppData = {
     username: "",
     profileImage: "",
     shirtColors: DEFAULT_SHIRT_COLORS,
+    theme: "dark",
   },
 };
 const emptyData = (name: string): AppData => ({
@@ -505,6 +509,7 @@ const emptyData = (name: string): AppData => ({
     username: "",
     profileImage: "",
     shirtColors: DEFAULT_SHIRT_COLORS,
+    theme: "dark",
   },
 });
 
@@ -631,6 +636,7 @@ const normalizeData = (state: AppData): AppData => {
         Number.isFinite(savedGoal) && savedGoal >= 0 ? savedGoal : 250,
       username: state.settings?.username || "",
       profileImage: state.settings?.profileImage || "",
+      theme: state.settings?.theme === "light" ? "light" : "dark",
       shirtColors: {
         shirt1:
           state.settings?.shirtColors?.shirt1 ||
@@ -2235,7 +2241,7 @@ export default function RefFlow() {
   const [loaded, setLoaded] = useState(false);
   const [earningsPeriod, setEarningsPeriod] = useState("general");
   const [settingsTab, setSettingsTab] = useState<
-    "profile" | "seasons" | "notifications" | "rates"
+    "profile" | "appearance" | "seasons" | "notifications" | "rates"
   >("profile");
   const [closeSeasonOpen, setCloseSeasonOpen] = useState(false);
   const [calendarCursor, setCalendarCursor] = useState(() => new Date());
@@ -2299,6 +2305,9 @@ export default function RefFlow() {
   const playerMountRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<YouTubePlayer | null>(null);
   const analysisStageRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    document.documentElement.dataset.theme = data.settings.theme === "light" ? "light" : "dark";
+  }, [data.settings.theme]);
   useEffect(() => {
     let active = true;
     const loadSession = async (session: Session | null) => {
@@ -5832,8 +5841,7 @@ export default function RefFlow() {
               <p>AJUSTES</p>
               <h2>Personaliza RefFlow</h2>
               <span>
-                Configura tu perfil, las temporadas, las camisetas y las tarifas
-                oficiales.
+                Configura la apariencia, tu perfil, las temporadas, las camisetas y las tarifas oficiales.
               </span>
             </div>
             <nav
@@ -5849,6 +5857,15 @@ export default function RefFlow() {
                 onClick={() => setSettingsTab("profile")}
               >
                 <Settings /> Perfil y cuenta
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={settingsTab === "appearance"}
+                className={settingsTab === "appearance" ? "active" : ""}
+                onClick={() => setSettingsTab("appearance")}
+              >
+                <Moon /> Apariencia
               </button>
               <button
                 type="button"
@@ -6017,6 +6034,30 @@ export default function RefFlow() {
                   >
                     <Download /> Descargar APK
                   </a>
+                </div>
+              </div>
+            ) : settingsTab === "appearance" ? (
+              <div className="panel appearance-settings">
+                <h3>Tema de RefFlow</h3>
+                <p>Elige cómo quieres ver la aplicación. El tema oscuro se usa de forma predeterminada.</p>
+                <div className="theme-options" role="radiogroup" aria-label="Tema de la aplicación">
+                  {(["dark", "light"] as const).map((theme) => (
+                    <button
+                      key={theme}
+                      type="button"
+                      role="radio"
+                      aria-checked={(data.settings.theme || "dark") === theme}
+                      className={(data.settings.theme || "dark") === theme ? "selected" : ""}
+                      onClick={() => setData((current) => ({
+                        ...current,
+                        settings: { ...current.settings, theme },
+                      }))}
+                    >
+                      {theme === "dark" ? <Moon /> : <Sun />}
+                      <span><strong>{theme === "dark" ? "Oscuro" : "Claro"}</strong><small>{theme === "dark" ? "Cómodo para analizar vídeos" : "Aspecto luminoso clásico"}</small></span>
+                      {(data.settings.theme || "dark") === theme && <Check aria-hidden="true" />}
+                    </button>
+                  ))}
                 </div>
               </div>
             ) : settingsTab === "seasons" ? (
