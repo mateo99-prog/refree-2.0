@@ -76,3 +76,22 @@ html[data-theme="dark"] :is(.privacy-content section,.friendly-toggle,.rate-impo
 html[data-theme="dark"] :is(.privacy-content p,.form-helper,.video-form label,.settings-form label,.pdf-summary-grid span,.video-empty p) { color: #a9bad3; }
 html[data-theme="dark"] :is(.drop-zone:hover,.drop-zone.ready,.drop-zone.error) { background: #1b3555; }
 html[data-theme="dark"] .remote-workspace .tag-group { background: #192d49; }
+
+/* Mobile navigation has its own light backgrounds in the base stylesheet. */
+@media (max-width: 760px) {
+  html[data-theme="dark"] .menu-btn {
+    background: #1b3555;
+    color: #a9ceff;
+    border: 1px solid #385372;
+  }
+  html[data-theme="dark"] .menu-btn:hover,
+  html[data-theme="dark"] .menu-btn:focus-visible { background: #25446a; }
+  html[data-theme="dark"] .bottom-nav {
+    background: rgba(13, 29, 50, .98);
+    border-top: 1px solid #385372;
+    box-shadow: 0 -8px 26px rgba(0, 0, 0, .18);
+  }
+  html[data-theme="dark"] .bottom-nav button { color: #a9bad3; }
+  html[data-theme="dark"] .bottom-nav button.active { color: #9dc5ff; }
+  html[data-theme="dark"] .topbar > div:first-of-type p { color: #a9bad3; }
+}

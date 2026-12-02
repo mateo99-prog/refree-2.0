@@ -21,7 +21,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="es" data-theme="dark" suppressHydrationWarning>
-      <head><link rel="stylesheet" href="/appearance-v2.css" /></head>
+      <head><link rel="stylesheet" href="/appearance-v3.css" /></head>
       <body className="antialiased">{children}</body>
     </html>
   );
