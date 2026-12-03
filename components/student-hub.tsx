@@ -1,10 +1,12 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CalendarDays, Check, ChevronLeft, ChevronRight, GraduationCap, Plus, Search, Trash2 } from "lucide-react";
 
-type Task = { id: string; title: string; kind: string; date: string; repeat: string; important: boolean; done: string[] };
-type Event = { id: string; title: string; kind: string; date: string; time: string; end: string; subject: string; syllabus: string; grade: string; place: string; notes: string; repeat: string; reminders: number[]; checklist: string[]; done: boolean };
+export type StudentTask = { id: string; title: string; kind: string; date: string; repeat: string; important: boolean; done: string[] };
+export type StudentEvent = { id: string; title: string; kind: string; date: string; time: string; end: string; subject: string; syllabus: string; grade: string; place: string; notes: string; repeat: string; reminders: number[]; checklist: string[]; done: boolean };
+type Task = StudentTask;
+type Event = StudentEvent;
 type Habit = { id: string; name: string; target: number; icon: string; checks: Record<string, number> };
 type Note = { id: string; title: string; body: string; folder: string; pinned: boolean; updated: string };
 type Quick = { id: string; text: string; done: boolean };
@@ -28,9 +30,26 @@ const money = (n: number) => new Intl.NumberFormat("es-ES", { style: "currency",
 const dateLabel = (s: string) => s ? parseDate(s).toLocaleDateString("es-ES", { day: "numeric", month: "short" }) : "Sin fecha";
 const initialTask = (): Task => ({ id: uid(), title: "", kind: "Tarea", date: "", repeat: "No", important: false, done: [] });
 const initialEvent = (): Event => ({ id: uid(), title: "", kind: "Examen", date: localDate(), time: "", end: "", subject: "", syllabus: "", grade: "", place: "", notes: "", repeat: "No", reminders: [7, 2, 1], checklist: [], done: false });
-const occurrence = (task: Task, date: string) => task.repeat === "Cada día" || task.repeat === "L a V" && dayIndex(date) < 5 || task.repeat === "Semanal" && task.date && dayIndex(task.date) === dayIndex(date) && task.date <= date || task.repeat === "Cada mes" && task.date && parseDate(task.date).getDate() === parseDate(date).getDate() && task.date <= date || task.date === date;
+const occurrence = (task: Task, date: string) => task.date === date || Boolean(task.date && date >= task.date && (task.repeat === "Cada día" || task.repeat === "L a V" && dayIndex(date) < 5 || task.repeat === "Semanal" && dayIndex(task.date) === dayIndex(date) || task.repeat === "Cada mes" && parseDate(task.date).getDate() === parseDate(date).getDate()));
 
-export function StudentHub({ value, onChange }: { value?: StudentData; onChange: (next: StudentData) => void }) {
+export function studentEventOccurs(event: StudentEvent, date: string) {
+  if (!event.date || date < event.date || event.done) return false;
+  if (date === event.date) return true;
+  const start = parseDate(event.date), day = parseDate(date);
+  switch (event.repeat) {
+    case "Cada día": return true;
+    case "De lunes a viernes": return dayIndex(date) < 5;
+    case "Cada semana": return dayIndex(date) === dayIndex(event.date);
+    case "Cada mes": return day.getDate() === start.getDate();
+    case "Cada año": return day.getMonth() === start.getMonth() && day.getDate() === start.getDate();
+    default: return false;
+  }
+}
+export function studentTaskOccurs(task: StudentTask, date: string) {
+  return Boolean(task.date && date >= task.date && occurrence(task, date) && !task.done.includes(date));
+}
+
+export function StudentHub({ value, onChange, jump }: { value?: StudentData; onChange: (next: StudentData) => void; jump?: { date: string; tab?: "calendario" | "dinero"; create?: boolean; key: number } }) {
   const data = useMemo(() => ({ ...empty, ...value, prefs: { ...defaultPrefs, ...value?.prefs, windows: value?.prefs?.windows || defaultPrefs.windows }, schedule: { ...empty.schedule, ...value?.schedule } }), [value]);
   const [tab, setTab] = useState<"resumen" | "calendario" | "tareas" | "insti" | "habitos" | "notas" | "dinero">("resumen");
   const [modal, setModal] = useState<"task" | "event" | "habit" | "account" | "transaction" | "debt" | "prefs" | "schedule" | null>(null);
@@ -56,6 +75,13 @@ export function StudentHub({ value, onChange }: { value?: StudentData; onChange:
   const change = <K extends keyof StudentData>(key: K, items: StudentData[K]) => onChange({ ...data, [key]: items });
   const openTask = (item?: Task) => { setTask(item || initialTask()); setModal("task"); };
   const openEvent = (item?: Event, kind?: string, date?: string) => { setEvent(item || { ...initialEvent(), kind: kind || "Examen", date: date || today }); setModal("event"); };
+  useEffect(() => {
+    if (!jump) return;
+    setTab(jump.tab || "calendario");
+    setSelectedDate(jump.date);
+    setCalendarCursor(parseDate(jump.date));
+    if (jump.create) openEvent(undefined, "Examen", jump.date);
+  }, [jump?.key]);
   const close = () => setModal(null);
   const saveTask = () => { if (!task.title.trim()) return; change("tasks", [task, ...data.tasks.filter(x => x.id !== task.id)]); close(); };
   const saveEvent = () => { if (!event.title.trim() || !event.date) return; change("events", [event, ...data.events.filter(x => x.id !== event.id)]); close(); };
@@ -124,7 +150,7 @@ export function StudentHub({ value, onChange }: { value?: StudentData; onChange:
   const monthStart = new Date(calendarCursor.getFullYear(), calendarCursor.getMonth(), 1);
   const gridStart = addDays(localDate(monthStart), -dayIndex(localDate(monthStart)));
   const calendarDays = Array.from({ length: 42 }, (_, i) => addDays(gridStart, i));
-  const dayEvents = (date: string) => data.events.filter(e => e.date === date);
+  const dayEvents = (date: string) => data.events.filter(e => studentEventOccurs(e, date));
   const selectedNoteData = data.notes.find(n => n.id === selectedNote);
 
   return <div className="student-hub">
