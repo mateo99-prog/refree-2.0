@@ -30,6 +30,7 @@ import {
   Plus,
   Search,
   Settings,
+  GraduationCap,
   ShieldCheck,
   Shirt,
   Sun,
@@ -72,6 +73,7 @@ import {
 } from "@/lib/fbclm-rates";
 import type { ParsedRateSheet } from "@/lib/fbclm-rates";
 import { supabase } from "@/lib/supabase";
+import { StudentHub, type StudentData } from "@/components/student-hub";
 import { videoChannelTopic, type VideoCommand, type VideoPlaybackState } from "@/lib/video-sync";
 import {
   findMatchForVideoTitle,
@@ -89,7 +91,8 @@ type View =
   | "ganancias"
   | "arbitros"
   | "tarifas"
-  | "ajustes";
+  | "ajustes"
+  | "estudiante";
 type MatchCompetition = "regional" | "escolar";
 type ShirtChoice = "shirt1" | "shirt2";
 type Match = {
@@ -203,6 +206,7 @@ type AppData = {
   contacts: Contact[];
   recordedGames: RecordedGame[];
   notificationSettings?: NotificationSettings;
+  student?: StudentData;
   settings: {
     name: string;
     season: string;
@@ -211,6 +215,7 @@ type AppData = {
     profileImage: string;
     shirtColors: ShirtColors;
     theme?: "dark" | "light";
+    studentEnabled?: boolean;
   };
 };
 type Viewer = {
@@ -486,6 +491,7 @@ const sampleData: AppData = {
     profileImage: "",
     shirtColors: DEFAULT_SHIRT_COLORS,
     theme: "dark",
+    studentEnabled: false,
   },
 };
 const emptyData = (name: string): AppData => ({
@@ -510,6 +516,7 @@ const emptyData = (name: string): AppData => ({
     profileImage: "",
     shirtColors: DEFAULT_SHIRT_COLORS,
     theme: "dark",
+    studentEnabled: false,
   },
 });
 
@@ -524,6 +531,7 @@ const nav: { id: View; label: string; icon: LucideIcon }[] = [
   { id: "ganancias", label: "Ganancias", icon: BarChart3 },
   { id: "arbitros", label: "Árbitros", icon: Users },
   { id: "tarifas", label: "Tarifas", icon: CircleEuro },
+  { id: "estudiante", label: "Estudiante", icon: GraduationCap },
   { id: "ajustes", label: "Ajustes", icon: Settings },
 ];
 const CURRENT_DATA_VERSION = 15;
@@ -637,6 +645,7 @@ const normalizeData = (state: AppData): AppData => {
       username: state.settings?.username || "",
       profileImage: state.settings?.profileImage || "",
       theme: state.settings?.theme === "light" ? "light" : "dark",
+      studentEnabled: state.settings?.studentEnabled === true,
       shirtColors: {
         shirt1:
           state.settings?.shirtColors?.shirt1 ||
@@ -4116,8 +4125,9 @@ export default function RefFlow() {
                 <strong>Qué datos guardamos</strong>
                 <p>
                   Los datos de tu cuenta y la información que añades:
-                  designaciones, compañeros, tarifas, gastos, enlaces de vídeo y
-                  anotaciones. Los PDF se analizan en tu dispositivo y no se
+                  designaciones, compañeros, tarifas, gastos, enlaces de vídeo,
+                  anotaciones y, si activas Estudiante, tus tareas, horarios,
+                  notas y registros de dinero. Los PDF se analizan en tu dispositivo y no se
                   guardan.
                 </p>
               </section>
@@ -4183,7 +4193,7 @@ export default function RefFlow() {
           </div>
         </div>
         <nav>
-          {nav.map(({ id, label, icon: Icon }) => (
+          {nav.filter(({ id }) => id !== "estudiante" || data.settings.studentEnabled).map(({ id, label, icon: Icon }) => (
             <button
               key={id}
               className={view === id ? "active" : ""}
@@ -5835,6 +5845,15 @@ export default function RefFlow() {
           </section>
         )}
 
+        {view === "estudiante" && data.settings.studentEnabled && (
+          <section className="content student-content">
+            <StudentHub
+              value={data.student}
+              onChange={(student) => setData((current) => ({ ...current, student }))}
+            />
+          </section>
+        )}
+
         {view === "ajustes" && (
           <section className="content narrow">
             <div className="section-intro">
@@ -5856,7 +5875,7 @@ export default function RefFlow() {
                 className={settingsTab === "profile" ? "active" : ""}
                 onClick={() => setSettingsTab("profile")}
               >
-                <Settings /> Perfil y cuenta
+                <Settings /> General
               </button>
               <button
                 type="button"
@@ -5897,6 +5916,19 @@ export default function RefFlow() {
             </nav>
             {settingsTab === "profile" ? (
               <div className="panel settings-form">
+                <div className="setting-row wide">
+                  <div>
+                    <strong>Modo Estudiante</strong>
+                    <span>Activa calendario académico, tareas, plan de estudio, hábitos, notas y dinero. Al desactivarlo no se borran tus datos.</span>
+                  </div>
+                  <label className="student-switch">
+                    <input type="checkbox" checked={Boolean(data.settings.studentEnabled)} onChange={(event) => {
+                      const enabled = event.target.checked;
+                      setData((current) => ({ ...current, settings: { ...current.settings, studentEnabled: enabled } }));
+                    }} />
+                    <span>{data.settings.studentEnabled ? "Activado" : "Desactivado"}</span>
+                  </label>
+                </div>
                 <div className="settings-profile wide">
                   <span className="settings-avatar">
                     {data.settings.profileImage ? (
@@ -6569,6 +6601,7 @@ export default function RefFlow() {
               "regionales",
               "escolares",
               "ganancias",
+              ...(data.settings.studentEnabled ? ["estudiante"] : []),
             ].includes(id),
           )
           .map(({ id, label, icon: Icon }) => (
