@@ -1,4 +1,4 @@
-import { studentEventOccurs, studentTaskOccurs, type StudentData } from "@/components/student-hub";
+import { studentEventOccurs, type StudentData } from "@/components/student-hub";
 
 export type StudentReminder = {
   match_id: string;
@@ -41,13 +41,6 @@ export function makeStudentReminders(student: StudentData | undefined, now = new
           daysBefore ? `${event.kind} en ${daysBefore} día${daysBefore === 1 ? "" : "s"}` : `${event.kind} hoy`,
           `${event.title}${event.subject ? ` · ${event.subject}` : ""}${event.time ? ` · ${event.time}` : ""}`);
       }
-    }
-    for (const task of student.tasks || []) {
-      if (task.repeat !== "No" && offset >= 45) continue;
-      if (!studentTaskOccurs(task, date)) continue;
-      add(`student:task:${task.id}:${date}`, day,
-        new Date(day.getFullYear(), day.getMonth(), day.getDate(), 8),
-        task.important ? "Tarea importante para hoy" : "Tarea para hoy", task.title);
     }
     for (const debt of student.debts || []) {
       if (debt.settled || debt.remind !== date) continue;

@@ -73,7 +73,7 @@ import {
 } from "@/lib/fbclm-rates";
 import type { ParsedRateSheet } from "@/lib/fbclm-rates";
 import { supabase } from "@/lib/supabase";
-import { StudentHub, studentEventOccurs, studentTaskOccurs, type StudentData } from "@/components/student-hub";
+import { StudentHub, studentEventOccurs, type StudentData } from "@/components/student-hub";
 import { makeStudentReminders } from "@/lib/student-reminders";
 import { videoChannelTopic, type VideoCommand, type VideoPlaybackState } from "@/lib/video-sync";
 import {
@@ -1315,17 +1315,15 @@ function MatchCalendar({
     return {
       date,
       events: (student.events || []).filter((event) => studentEventOccurs(event, date)),
-      tasks: (student.tasks || []).filter((task) => studentTaskOccurs(task, date)),
       classes: Object.entries(student.schedule?.slots || {}).filter(([slot, subject]) => slot.startsWith(`${(new Date(`${date}T12:00`).getDay() + 6) % 7}-`) && Boolean(subject)).length,
     };
   }) : [];
   const studentByDay = new Map(monthStudent.map((day) => [day.date, day]));
-  const studentCount = monthStudent.reduce((count, day) => count + day.events.length + day.tasks.length, 0);
+  const studentCount = monthStudent.reduce((count, day) => count + day.events.length, 0);
   const monthAgenda = [
     ...monthMatches.map((match) => ({ date: match.date, time: match.time, type: "match" as const, match })),
     ...monthStudent.flatMap((day) => [
       ...day.events.map((event) => ({ date: day.date, time: event.time, type: "event" as const, event })),
-      ...day.tasks.map((task) => ({ date: day.date, time: "", type: "task" as const, task })),
     ]),
   ].sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`));
   const moveMonth = (offset: number) =>
@@ -1404,8 +1402,7 @@ function MatchCalendar({
                     </div>
                   ))}
                   {dayStudent?.events.slice(0, 1).map((event) => <button type="button" className="calendar-event student-event" key={event.id} onClick={() => onStudentOpen?.(date)} title={`${event.kind}: ${event.title}`}><strong>{event.time || event.kind}</strong><span>{event.title}</span></button>)}
-                  {dayStudent?.tasks.slice(0, dayMatches.length + (dayStudent?.events.length || 0) >= 3 ? 0 : 1).map((task) => <button type="button" className="calendar-event student-task" key={task.id} onClick={() => onStudentOpen?.(date)} title={`${task.kind}: ${task.title}`}><strong>✓</strong><span>{task.title}</span></button>)}
-                  {dayMatches.length + (dayStudent?.events.length || 0) + (dayStudent?.tasks.length || 0) > 3 && <small>+{dayMatches.length + (dayStudent?.events.length || 0) + (dayStudent?.tasks.length || 0) - 3} más</small>}
+                  {dayMatches.length + (dayStudent?.events.length || 0) > 3 && <small>+{dayMatches.length + (dayStudent?.events.length || 0) - 3} más</small>}
                   {dayStudent && dayStudent.classes > 0 && <button type="button" className="calendar-class-count" onClick={() => onStudentOpen?.(date)}>{dayStudent.classes} clases</button>}
                 </div>
               </article>
@@ -1417,7 +1414,7 @@ function MatchCalendar({
         <div className="panel-heading">
           <div>
             <p>AGENDA DEL MES</p>
-            <h3>{matchCountLabel(monthMatches.length)}{showStudent ? ` · ${studentCount} planes y tareas` : ""}</h3>
+            <h3>{matchCountLabel(monthMatches.length)}{showStudent ? ` · ${studentCount} planes` : ""}</h3>
           </div>
           <CalendarDays />
         </div>
@@ -1449,7 +1446,7 @@ function MatchCalendar({
                   </small>
                 </div>
               </article>
-            ) : <button type="button" className="calendar-student-agenda" key={`${item.type}-${item.date}-${item.type === "event" ? item.event.id : item.task.id}`} onClick={() => onStudentOpen?.(item.date)}><span className="calendar-agenda-date student-date"><strong>{Number(item.date.slice(-2))}</strong><small>{item.type === "event" ? item.event.kind : "Tarea"}</small></span><span><strong>{item.type === "event" ? item.event.title : item.task.title}</strong><small>{item.type === "event" ? item.event.time || item.event.subject || "Plan académico" : item.task.kind}</small></span></button>)}
+            ) : <button type="button" className="calendar-student-agenda" key={`${item.type}-${item.date}-${item.event.id}`} onClick={() => onStudentOpen?.(item.date)}><span className="calendar-agenda-date student-date"><strong>{Number(item.date.slice(-2))}</strong><small>{item.event.kind}</small></span><span><strong>{item.event.title}</strong><small>{item.event.time || item.event.subject || "Plan académico"}</small></span></button>)}
           </div>
         )}
       </aside>
@@ -4488,7 +4485,7 @@ export default function RefFlow() {
                     </div>
                   </article>
                 ))}
-                {data.settings.studentEnabled && <div className="student-home-upcoming"><strong>También en tu agenda</strong>{(data.student?.events || []).filter((event) => event.date >= localIsoDate(now) && !event.done).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 3).map((event) => <button key={event.id} onClick={() => openStudent(event.date)}><span>{dateLabel(event.date)}</span><strong>{event.kind}: {event.title}</strong></button>)}<button onClick={() => openStudent()}>Ver estudio, tareas y planes</button></div>}
+                {data.settings.studentEnabled && <div className="student-home-upcoming"><strong>También en tu agenda</strong>{(data.student?.events || []).filter((event) => event.date >= localIsoDate(now) && !event.done).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 3).map((event) => <button key={event.id} onClick={() => openStudent(event.date)}><span>{dateLabel(event.date)}</span><strong>{event.kind}: {event.title}</strong></button>)}<button onClick={() => openStudent()}>Ver horarios y exámenes</button></div>}
               </section>
               <aside className="side-stack">
                 <section className="panel earnings">
@@ -4766,7 +4763,7 @@ export default function RefFlow() {
               showStudent={data.settings.studentEnabled}
               onStudentOpen={(date, create) => openStudent(date, "calendario", create)}
             />
-            {data.settings.studentEnabled && <div className="calendar-student-actions"><span>Partidos, exámenes y tareas en un mismo calendario.</span><button type="button" className="primary-btn" onClick={() => openStudent(localIsoDate(calendarCursor), "calendario", true)}><Plus /> Añadir examen o plan</button></div>}
+            {data.settings.studentEnabled && <div className="calendar-student-actions"><span>Partidos, exámenes y horarios en un mismo calendario.</span><button type="button" className="primary-btn" onClick={() => openStudent(localIsoDate(calendarCursor), "calendario", true)}><Plus /> Añadir examen</button></div>}
           </section>
         )}
 
@@ -5908,6 +5905,7 @@ export default function RefFlow() {
               value={data.student}
               onChange={(student) => setData((current) => ({ ...current, student }))}
               jump={studentJump}
+              refereeEarnings={[...data.matches, ...data.seasonArchives.flatMap((season) => season.matches)].map((match) => ({ date: match.date, competition: match.competition, amount: net(match) }))}
             />
           </section>
         )}
@@ -5977,7 +5975,7 @@ export default function RefFlow() {
                 <div className="setting-row wide">
                   <div>
                     <strong>Modo Estudiante</strong>
-                    <span>Activa calendario académico, tareas, plan de estudio, hábitos, notas y dinero. Al desactivarlo no se borran tus datos.</span>
+                    <span>Activa exámenes, horarios, notas y dinero. Al desactivarlo no se borran tus datos.</span>
                   </div>
                   <label className="student-switch">
                     <input type="checkbox" checked={Boolean(data.settings.studentEnabled)} onChange={(event) => {
@@ -6341,7 +6339,7 @@ export default function RefFlow() {
                     </h3>
                     <span>
                       RefFlow puede avisarte de partidos y, con el modo Estudiante, de exámenes,
-                      entregas, tareas con fecha y recordatorios de dinero, incluso con la aplicación cerrada.
+                      entregas y recordatorios de dinero, incluso con la aplicación cerrada.
                       Activa cada dispositivo por separado.
                     </span>
                   </div>
@@ -6414,7 +6412,7 @@ export default function RefFlow() {
                     </NativeSelect>
                   </label>
                   {data.settings.studentEnabled && <label>
-                    <span><strong>Avisos de Estudiante</strong><small>Exámenes y planes según el aviso elegido en cada uno; tareas con fecha y deudas en su día. Requiere activar avisos en este dispositivo.</small></span>
+                    <span><strong>Avisos de Estudiante</strong><small>Exámenes y planes según el aviso elegido en cada uno; deudas en su día. Requiere activar avisos en este dispositivo.</small></span>
                     <input type="checkbox" checked={data.notificationSettings?.studentReminders !== false} onChange={(event) => setData((current) => ({ ...current, notificationSettings: { ...(current.notificationSettings || DEFAULT_NOTIFICATION_SETTINGS), studentReminders: event.target.checked } }))} />
                   </label>}
                   <div className="notification-note">

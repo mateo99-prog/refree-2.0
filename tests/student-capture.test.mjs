@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { extractStudentDate, parseStudentCapture } from "../lib/student-capture.ts";
+import { extractExamSubject, extractStudentDate, parseStudentCapture } from "../lib/student-capture.ts";
 
 const today = new Date(2026, 11, 3, 12);
 
@@ -25,4 +25,10 @@ test("classifies a note, task, exam and debt with their dates", () => {
   assert.deepEqual(parseStudentCapture("Examen de Física el 12 de diciembre a las 10:00", today), { type: "event", title: "Examen de Física el 12 de diciembre a las 10:00", eventKind: "Examen", date: "2026-12-12", time: "10:00" });
   assert.deepEqual(parseStudentCapture("Dani me debe 20 € el viernes", today), { type: "debt", title: "Dani me debe 20 € el viernes", person: "Dani", amount: 20, date: "2026-12-04" });
   assert.equal(parseStudentCapture("Examen de historia", today)?.date, undefined);
+});
+
+test("pre-fills only the subject of an exam after reading its date", () => {
+  assert.equal(extractExamSubject("Examen de Física el 12 de diciembre"), "Física");
+  assert.equal(extractExamSubject("Examen de Matemáticas mañana"), "Matemáticas");
+  assert.equal(extractExamSubject("Examen el 10/12"), "");
 });

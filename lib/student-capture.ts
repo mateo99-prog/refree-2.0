@@ -72,3 +72,11 @@ export function parseStudentCapture(raw: string, today = new Date()): StudentCap
     return { type: "task", title, date, taskKind: /\bdeberes\b/.test(value) ? "Deberes" : /\brecado\b/.test(value) ? "Recado" : "Tarea" };
   return { type: "note", title };
 }
+
+export function extractExamSubject(text: string): string {
+  return text.replace(/^\s*examen(?:es)?\s*(?:de|del|:)?\s*/i, "")
+    .replace(/\s+(?:(?:el|para|este|próximo|en)\s+.*|(?:mañana|hoy|pasado mañana)(?:\s+.*)?)$/i, "")
+    .replace(/^(?:el|para)\s+/i, "")
+    .replace(/(?:^|\s)\d{1,2}[\/.\-]\d{1,2}(?:[\/.\-]\d{2,4})?.*$/, "")
+    .trim();
+}
