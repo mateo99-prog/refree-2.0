@@ -1315,7 +1315,6 @@ function MatchCalendar({
     return {
       date,
       events: (student.events || []).filter((event) => studentEventOccurs(event, date)),
-      classes: Object.entries(student.schedule?.slots || {}).filter(([slot, subject]) => slot.startsWith(`${(new Date(`${date}T12:00`).getDay() + 6) % 7}-`) && Boolean(subject)).length,
     };
   }) : [];
   const studentByDay = new Map(monthStudent.map((day) => [day.date, day]));
@@ -1403,7 +1402,6 @@ function MatchCalendar({
                   ))}
                   {dayStudent?.events.slice(0, 1).map((event) => <button type="button" className="calendar-event student-event" key={event.id} onClick={() => onStudentOpen?.(date)} title={`${event.kind}: ${event.title}`}><strong>{event.time || event.kind}</strong><span>{event.title}</span></button>)}
                   {dayMatches.length + (dayStudent?.events.length || 0) > 3 && <small>+{dayMatches.length + (dayStudent?.events.length || 0) - 3} más</small>}
-                  {dayStudent && dayStudent.classes > 0 && <button type="button" className="calendar-class-count" onClick={() => onStudentOpen?.(date)}>{dayStudent.classes} clases</button>}
                 </div>
               </article>
             );
@@ -4174,9 +4172,9 @@ export default function RefFlow() {
                 <p>
                   Los datos de tu cuenta y la información que añades:
                   designaciones, compañeros, tarifas, gastos, enlaces de vídeo,
-                  anotaciones y, si activas Estudiante, tus tareas, horarios,
-                  notas y registros de dinero. Los PDF se analizan en tu dispositivo y no se
-                  guardan.
+                  anotaciones y, si activas Estudiante, tus eventos, horarios y
+                  registros de dinero. Los datos anteriores de notas, tareas y deudas no se
+                  eliminan al ocultar esos apartados. Los PDF se analizan en tu dispositivo y no se guardan.
                 </p>
               </section>
               <section>
@@ -4763,7 +4761,7 @@ export default function RefFlow() {
               showStudent={data.settings.studentEnabled}
               onStudentOpen={(date, create) => openStudent(date, "calendario", create)}
             />
-            {data.settings.studentEnabled && <div className="calendar-student-actions"><span>Partidos, exámenes y horarios en un mismo calendario.</span><button type="button" className="primary-btn" onClick={() => openStudent(localIsoDate(calendarCursor), "calendario", true)}><Plus /> Añadir examen</button></div>}
+            {data.settings.studentEnabled && <div className="calendar-student-actions"><span>Partidos y eventos en un mismo calendario; el horario está en su propio apartado.</span><button type="button" className="primary-btn" onClick={() => openStudent(localIsoDate(calendarCursor), "calendario", true)}><Plus /> Añadir examen</button></div>}
           </section>
         )}
 
@@ -5975,7 +5973,7 @@ export default function RefFlow() {
                 <div className="setting-row wide">
                   <div>
                     <strong>Modo Estudiante</strong>
-                    <span>Activa exámenes, horarios, notas y dinero. Al desactivarlo no se borran tus datos.</span>
+                    <span>Activa exámenes, horarios y dinero. Al desactivarlo no se borran tus datos.</span>
                   </div>
                   <label className="student-switch">
                     <input type="checkbox" checked={Boolean(data.settings.studentEnabled)} onChange={(event) => {

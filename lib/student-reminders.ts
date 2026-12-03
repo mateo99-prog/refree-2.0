@@ -42,12 +42,6 @@ export function makeStudentReminders(student: StudentData | undefined, now = new
           `${event.title}${event.subject ? ` · ${event.subject}` : ""}${event.time ? ` · ${event.time}` : ""}`);
       }
     }
-    for (const debt of student.debts || []) {
-      if (debt.settled || debt.remind !== date) continue;
-      add(`student:debt:${debt.id}:${date}`, day,
-        new Date(day.getFullYear(), day.getMonth(), day.getDate(), 9),
-        "Recordatorio de dinero", "Tienes un recordatorio personal pendiente en RefFlow.");
-    }
   }
   return reminders;
 }
