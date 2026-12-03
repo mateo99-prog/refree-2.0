@@ -3469,6 +3469,14 @@ svg {
 .notification-options select {
   min-width: 180px;
 }
+.daily-summary-settings { display: grid; gap: 14px; padding: 18px; border: 1px solid var(--border, #dce5f0); border-radius: 14px; }
+.daily-summary-toggle { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.daily-summary-toggle > span { display: grid; gap: 5px; }
+.daily-summary-toggle input { width: 20px; height: 20px; flex: none; accent-color: #0b5cff; }
+.daily-summary-settings > small { color: var(--muted-foreground, #738196); font-size: 13px; }
+.daily-summary-times { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.daily-summary-times label { display: grid; gap: 5px; min-width: 0; font-size: 14px; font-weight: 700; }
+.daily-summary-times input { width: 100%; min-width: 0; padding: 9px; border: 1px solid var(--border, #dce5f0); border-radius: 9px; background: var(--card, #fff); color: inherit; }
 .notification-note {
   display: flex;
   gap: 10px;
@@ -4007,6 +4015,8 @@ svg {
     width: 100%;
     min-width: 0;
   }
+  .daily-summary-settings { padding: 14px; }
+  .daily-summary-times { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .settings-tabs {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

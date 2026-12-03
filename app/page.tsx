@@ -75,6 +75,7 @@ import type { ParsedRateSheet } from "@/lib/fbclm-rates";
 import { supabase } from "@/lib/supabase";
 import { StudentHub, studentEventOccurs, type StudentData } from "@/components/student-hub";
 import { makeStudentReminders } from "@/lib/student-reminders";
+import { DEFAULT_DAILY_SUMMARY_TIMES, makeDailySummaries } from "@/lib/daily-summary";
 import { videoChannelTopic, type VideoCommand, type VideoPlaybackState } from "@/lib/video-sync";
 import {
   findMatchForVideoTitle,
@@ -185,7 +186,7 @@ type SeasonArchive = {
   earningsGoal: number;
   closedAt?: string;
 };
-type NotificationSettings = { enabled: boolean; reminderMinutes: number; studentReminders?: boolean };
+type NotificationSettings = { enabled: boolean; reminderMinutes: number; studentReminders?: boolean; dailySummaryEnabled?: boolean; dailySummaryTimes?: string[] };
 type ShirtColors = {
   shirt1: string;
   shirt2: string;
@@ -231,6 +232,8 @@ const VAPID_PUBLIC_KEY =
 const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   enabled: false,
   reminderMinutes: 1440,
+  dailySummaryEnabled: true,
+  dailySummaryTimes: DEFAULT_DAILY_SUMMARY_TIMES,
 };
 const CURRENT_PRIVACY_NOTICE_VERSION = "2026-10";
 const DEFAULT_SHIRT_COLORS: ShirtColors = {
@@ -631,6 +634,11 @@ const normalizeData = (state: AppData): AppData => {
     notificationSettings: {
       enabled: Boolean(state.notificationSettings?.enabled),
       studentReminders: state.notificationSettings?.studentReminders !== false,
+      dailySummaryEnabled: state.notificationSettings?.dailySummaryEnabled !== false,
+      dailySummaryTimes: DEFAULT_DAILY_SUMMARY_TIMES.map((fallback, index) => {
+        const selected = state.notificationSettings?.dailySummaryTimes?.[index];
+        return selected && /^([01]\d|2[0-3]):[0-5]\d$/.test(selected) ? selected : fallback;
+      }),
       reminderMinutes: [60, 180, 720, 1440, 2880].includes(
         Number(state.notificationSettings?.reminderMinutes),
       )
@@ -2517,6 +2525,7 @@ export default function RefFlow() {
             .delete()
             .eq("user_id", viewer.userId)
             .not("match_id", "like", "student:%")
+            .not("match_id", "like", "daily:%")
             .is("sent_at", null);
           return;
         }
@@ -2549,6 +2558,7 @@ export default function RefFlow() {
           .select("match_id")
           .eq("user_id", viewer.userId)
           .not("match_id", "like", "student:%")
+          .not("match_id", "like", "daily:%")
           .is("sent_at", null);
         const staleIds = (existing || [])
           .map((item) => item.match_id as string)
@@ -2591,6 +2601,43 @@ export default function RefFlow() {
     }, 850);
     return () => clearTimeout(timer);
   }, [data.student, data.settings.studentEnabled, data.notificationSettings, loaded, authState, viewer, legacyMigrationNeeded]);
+  useEffect(() => {
+    if (!loaded || authState !== "authenticated" || !viewer || legacyMigrationNeeded) return;
+    const timer = setTimeout(() => {
+      void (async () => {
+        const settings = data.notificationSettings || DEFAULT_NOTIFICATION_SETTINGS;
+        const enabled = settings.enabled && settings.dailySummaryEnabled !== false;
+        const now = new Date();
+        const rows = enabled ? makeDailySummaries({
+          matches: data.matches,
+          eventsForDay: (date) => data.settings.studentEnabled
+            ? (data.student?.events || []).filter(event => studentEventOccurs(event, date)).map(event => ({ title: event.title, time: event.time }))
+            : [],
+          classesForDay: (weekday) => data.settings.studentEnabled
+            ? Array.from({ length: data.student?.schedule?.lessons || 0 }, (_, index) => data.student?.schedule?.slots?.[`${weekday}-${index}`]).filter((subject): subject is string => Boolean(subject))
+            : [],
+          times: settings.dailySummaryTimes || DEFAULT_DAILY_SUMMARY_TIMES,
+          now,
+          daysAhead: 366,
+        }).map(row => ({ ...row, user_id: viewer.userId, updated_at: now.toISOString() })) : [];
+        const { data: existing, error } = await supabase.from("match_reminders")
+          .select("match_id").eq("user_id", viewer.userId).like("match_id", "daily:%").is("sent_at", null);
+        if (error) return;
+        const activeIds = new Set(rows.map(row => row.match_id));
+        const stale = (existing || []).map(row => row.match_id as string).filter(id => !activeIds.has(id));
+        if (stale.length) await supabase.from("match_reminders").delete().eq("user_id", viewer.userId).in("match_id", stale);
+        if (!rows.length) return;
+        const todayId = `daily:${localIsoDate(now)}`;
+        const { data: sentToday, error: sentTodayError } = await supabase.from("match_reminders")
+          .select("match_id").eq("user_id", viewer.userId).eq("match_id", todayId).not("sent_at", "is", null).maybeSingle();
+        if (sentTodayError) return;
+        const pending = sentToday ? rows.filter(row => row.match_id !== todayId) : rows;
+        for (let index = 0; index < pending.length; index += 100)
+          await supabase.from("match_reminders").upsert(pending.slice(index, index + 100), { onConflict: "user_id,match_id" });
+      })();
+    }, 900);
+    return () => clearTimeout(timer);
+  }, [data.matches, data.student?.events, data.student?.schedule, data.settings.studentEnabled, data.notificationSettings, loaded, authState, viewer, legacyMigrationNeeded]);
   useEffect(() => {
     const context = (
       document as unknown as {
@@ -6281,8 +6328,8 @@ export default function RefFlow() {
                           : "No te olvides de una designación"}
                     </h3>
                     <span>
-                      RefFlow puede avisarte de partidos y, con el modo Estudiante, de exámenes,
-                      entregas y recordatorios de dinero, incluso con la aplicación cerrada.
+                      RefFlow puede avisarte de partidos y, con el modo Estudiante, de exámenes
+                      y eventos. También puede enviarte un resumen de cada día, incluso con la aplicación cerrada.
                       Activa cada dispositivo por separado.
                     </span>
                   </div>
@@ -6330,8 +6377,7 @@ export default function RefFlow() {
                         setData((current) => ({
                           ...current,
                           notificationSettings: {
-                            enabled:
-                              current.notificationSettings?.enabled || false,
+                            ...(current.notificationSettings || DEFAULT_NOTIFICATION_SETTINGS),
                             reminderMinutes: Number(event.target.value),
                           },
                         }))
@@ -6355,13 +6401,30 @@ export default function RefFlow() {
                     </NativeSelect>
                   </label>
                   {data.settings.studentEnabled && <label>
-                    <span><strong>Avisos de Estudiante</strong><small>Exámenes y planes según el aviso elegido en cada uno; deudas en su día. Requiere activar avisos en este dispositivo.</small></span>
+                    <span><strong>Avisos de Estudiante</strong><small>Exámenes y eventos según el aviso elegido en cada uno. Requiere activar avisos en este dispositivo.</small></span>
                     <input type="checkbox" checked={data.notificationSettings?.studentReminders !== false} onChange={(event) => setData((current) => ({ ...current, notificationSettings: { ...(current.notificationSettings || DEFAULT_NOTIFICATION_SETTINGS), studentReminders: event.target.checked } }))} />
                   </label>}
+                  <div className="daily-summary-settings">
+                    <label className="daily-summary-toggle">
+                      <span><strong>Resumen diario</strong><small>Un aviso cada día con tus partidos y eventos; también tus clases si usas Estudiante. Las horas siguen la zona horaria del dispositivo.</small></span>
+                      <input type="checkbox" checked={data.notificationSettings?.dailySummaryEnabled !== false} onChange={(event) => setData((current) => ({ ...current, notificationSettings: { ...(current.notificationSettings || DEFAULT_NOTIFICATION_SETTINGS), dailySummaryEnabled: event.target.checked } }))} />
+                    </label>
+                    {data.notificationSettings?.dailySummaryEnabled !== false && <div className="daily-summary-times">
+                      {["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"].map((day, index) => <label key={day}>
+                        <span>{day}</span>
+                        <input type="time" aria-label={`Hora del resumen del ${day.toLowerCase()}`} value={(data.notificationSettings?.dailySummaryTimes || DEFAULT_DAILY_SUMMARY_TIMES)[index] || DEFAULT_DAILY_SUMMARY_TIMES[index]} onChange={(event) => setData((current) => {
+                          const times = [...(current.notificationSettings?.dailySummaryTimes || DEFAULT_DAILY_SUMMARY_TIMES)];
+                          times[index] = event.target.value;
+                          return { ...current, notificationSettings: { ...(current.notificationSettings || DEFAULT_NOTIFICATION_SETTINGS), dailySummaryTimes: times } };
+                        })} />
+                      </label>)}
+                    </div>}
+                    <small>Activa los avisos en cada dispositivo para recibir el resumen. Se actualiza al abrir RefFlow y al cambiar tus planes.</small>
+                  </div>
                   <div className="notification-note">
                     <ShieldCheck />
                     <span>
-                      Solo se envían recordatorios de tus planes. Puedes
+                      Solo se envían avisos de tus planes y el resumen diario si lo activas. Puedes
                       desactivarlos aquí o desde los ajustes del dispositivo.
                     </span>
                   </div>
