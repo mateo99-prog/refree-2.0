@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { CalendarDays, Check, ChevronLeft, ChevronRight, GraduationCap, Plus, Search, Trash2 } from "lucide-react";
 import { extractExamSubject, parseStudentCapture } from "@/lib/student-capture";
 import { pendingRefereeIncome, type MonthlyRefereeEarning } from "@/lib/student-money";
+import { adjustSavedAmount, EXPENSE_CATEGORIES, goalPercentage, monthlyFinanceSummary, type ExpenseCategory } from "@/lib/student-finance";
 
 export type StudentTask = { id: string; title: string; kind: string; date: string; repeat: string; important: boolean; done: string[] };
 export type StudentEvent = { id: string; title: string; kind: string; date: string; time: string; end: string; subject: string; syllabus: string; grade: string; place: string; notes: string; repeat: string; reminders: number[]; checklist: string[]; done: boolean };
@@ -13,12 +14,13 @@ type Habit = { id: string; name: string; target: number; icon: string; checks: R
 type Note = { id: string; title: string; body: string; folder: string; pinned: boolean; updated: string };
 type Quick = { id: string; text: string; done: boolean };
 type Account = { id: string; name: string; balance: number; icon: string };
-type Transaction = { id: string; accountId: string; type: "gasto" | "ingreso"; amount: number; title: string; date: string; sourceKey?: string };
+type Transaction = { id: string; accountId: string; type: "gasto" | "ingreso"; amount: number; title: string; date: string; sourceKey?: string; category?: ExpenseCategory };
+type SavingsGoal = { id: string; title: string; target: number; saved: number; targetDate: string };
 type Debt = { id: string; direction: "me deben" | "debo"; person: string; amount: number; reason: string; date: string; remind: string; settled: boolean };
 type StudyBlock = { id: string; date: string; subject: string; title: string; minutes: number; done: boolean; manual: boolean };
 type StudyPrefs = { windows: { start: string; end: string; enabled: boolean }[]; pace: "suave" | "normal" | "intenso"; blockMinutes: number; breakMinutes: number; hardSubjects: string[] };
 type Schedule = { subjects: string[]; start: string; lessonMinutes: number; lessons: number; breakAfter: number; breakMinutes: number; slots: Record<string, string> };
-export type StudentData = { tasks: Task[]; events: Event[]; habits: Habit[]; notes: Note[]; quick: Quick[]; accounts: Account[]; transactions: Transaction[]; debts: Debt[]; blocks: StudyBlock[]; prefs: StudyPrefs; schedule: Schedule; dismissedIncomeKeys?: string[] };
+export type StudentData = { tasks: Task[]; events: Event[]; habits: Habit[]; notes: Note[]; quick: Quick[]; accounts: Account[]; transactions: Transaction[]; debts: Debt[]; blocks: StudyBlock[]; prefs: StudyPrefs; schedule: Schedule; dismissedIncomeKeys?: string[]; savingsGoals?: SavingsGoal[]; monthlySpendingLimit?: number };
 
 const days = ["L", "M", "X", "J", "V", "S", "D"];
 const defaultPrefs: StudyPrefs = { windows: days.map((_, i) => ({ start: i < 5 ? "16:15" : "10:30", end: i < 5 ? "19:15" : "13:00", enabled: true })), pace: "normal", blockMinutes: 45, breakMinutes: 10, hardSubjects: [] };
@@ -48,12 +50,15 @@ export function studentEventOccurs(event: StudentEvent, date: string) {
 export function StudentHub({ value, onChange, jump, refereeEarnings = [] }: { value?: StudentData; onChange: (next: StudentData) => void; jump?: { date: string; tab?: "calendario" | "dinero"; create?: boolean; key: number }; refereeEarnings?: MonthlyRefereeEarning[] }) {
   const data = useMemo(() => ({ ...empty, ...value, prefs: { ...defaultPrefs, ...value?.prefs, windows: value?.prefs?.windows || defaultPrefs.windows }, schedule: { ...empty.schedule, ...value?.schedule } }), [value]);
   const [tab, setTab] = useState<"resumen" | "calendario" | "horarios" | "dinero">("resumen");
-  const [modal, setModal] = useState<"exam" | "event" | "account" | "transaction" | "schedule" | null>(null);
+  const [modal, setModal] = useState<"exam" | "event" | "account" | "transaction" | "schedule" | "goal" | "contribution" | "budget" | null>(null);
   const [event, setEvent] = useState(initialEvent);
   const [examDraft, setExamDraft] = useState({ date: "", subject: "", time: "" });
   const [examDateEdit, setExamDateEdit] = useState(false);
   const [account, setAccount] = useState<Account>({ id: uid(), name: "", balance: 0, icon: "💳" });
   const [transaction, setTransaction] = useState<Transaction>({ id: uid(), accountId: "", type: "gasto", amount: 0, title: "", date: localDate() });
+  const [goal, setGoal] = useState<SavingsGoal>({ id: uid(), title: "", target: 0, saved: 0, targetDate: "" });
+  const [contribution, setContribution] = useState({ goalId: "", direction: "add" as "add" | "remove", amount: 0 });
+  const [budgetDraft, setBudgetDraft] = useState(0);
   const [incomeAccountId, setIncomeAccountId] = useState("");
   const [globalSearch, setGlobalSearch] = useState("");
   const [quickText, setQuickText] = useState("");
@@ -126,10 +131,23 @@ export function StudentHub({ value, onChange, jump, refereeEarnings = [] }: { va
       change("accounts", [{ ...account, balance: Math.round((account.balance - movements) * 100) / 100 }, ...data.accounts.filter(x => x.id !== account.id)]);
     }
     else if (modal === "transaction" && transaction.amount > 0 && transaction.accountId) change("transactions", [{ ...transaction, type: transaction.sourceKey ? "ingreso" : transaction.type }, ...data.transactions.filter(x => x.id !== transaction.id)]);
+    else if (modal === "goal" && goal.title.trim() && Number.isFinite(goal.target) && goal.target > 0)
+      change("savingsGoals", [{ ...goal, title: goal.title.trim(), target: Math.round(goal.target * 100) / 100 }, ...(data.savingsGoals || []).filter(x => x.id !== goal.id)]);
+    else if (modal === "contribution") {
+      const currentGoal = (data.savingsGoals || []).find(item => item.id === contribution.goalId);
+      if (!currentGoal) return;
+      const updated = adjustSavedAmount(currentGoal.saved, contribution.amount, contribution.direction);
+      if (updated === null) return;
+      change("savingsGoals", (data.savingsGoals || []).map(item => item.id === currentGoal.id ? { ...item, saved: updated } : item));
+    }
+    else if (modal === "budget" && Number.isFinite(budgetDraft) && budgetDraft >= 0)
+      change("monthlySpendingLimit", Math.round(budgetDraft * 100) / 100);
     else return;
     close();
   };
   const balance = (id: string) => (data.accounts.find(a => a.id === id)?.balance || 0) + data.transactions.filter(t => t.accountId === id).reduce((sum, t) => sum + (t.type === "ingreso" ? t.amount : -t.amount), 0);
+  const currentMonthFinance = monthlyFinanceSummary(data.transactions, today.slice(0, 7));
+  const spendingLimit = data.monthlySpendingLimit || 0;
   const openAccount = (item: Account) => { setAccount({ ...item, balance: Math.round(balance(item.id) * 100) / 100 }); setModal("account"); };
   const availableIncome = pendingRefereeIncome(refereeEarnings, [...data.transactions.map(t => t.sourceKey || ""), ...(data.dismissedIncomeKeys || [])]);
   const dismissIncome = (sourceKey: string) => {
@@ -201,7 +219,22 @@ export function StudentHub({ value, onChange, jump, refereeEarnings = [] }: { va
     {tab === "dinero" && <div className="student-stack">
       <div className="student-summary-grid student-money-summary">
         <div><small>LO QUE TIENES</small><strong>{money(data.accounts.reduce((n, a) => n + balance(a.id), 0))}</strong></div>
-        <div><small>GASTADO ESTE MES</small><strong>{money(data.transactions.filter(t => t.type === "gasto" && t.date.startsWith(today.slice(0, 7))).reduce((n, t) => n + t.amount, 0))}</strong></div>
+        <div><small>GASTADO ESTE MES</small><strong>{money(currentMonthFinance.expenses)}</strong></div>
+      </div>
+      <div className="student-panel">
+        <div className="student-toolbar"><div><h3>Objetivos de ahorro</h3><span>Marca una meta y sigue cuánto has apartado</span></div><button onClick={() => { setGoal({ id: uid(), title: "", target: 0, saved: 0, targetDate: "" }); setModal("goal"); }}><Plus size={16} /> Objetivo</button></div>
+        {(data.savingsGoals || []).map(item => <article className="student-goal" key={item.id}>
+          <div className="student-goal-heading"><div><h4>{item.title}</h4><small>{item.targetDate ? `Fecha orientativa: ${parseDate(item.targetDate).toLocaleDateString("es-ES")}` : "Sin fecha límite"}</small></div><strong>{money(item.saved)} / {money(item.target)}</strong></div>
+          <progress aria-label={`Progreso de ${item.title}`} value={goalPercentage(item.saved, item.target)} max="100" />
+          <div className="student-goal-foot"><span>{goalPercentage(item.saved, item.target)} % conseguido</span><div className="student-inline"><button type="button" onClick={() => { setContribution({ goalId: item.id, direction: "add", amount: 0 }); setModal("contribution"); }}>Aportar</button><button type="button" disabled={item.saved <= 0} onClick={() => { setContribution({ goalId: item.id, direction: "remove", amount: 0 }); setModal("contribution"); }}>Retirar</button><button type="button" onClick={() => { setGoal(item); setModal("goal"); }}>Editar</button><button type="button" aria-label={`Eliminar objetivo ${item.title}`} onClick={() => { if (window.confirm(`¿Eliminar el objetivo «${item.title}»? No se modificará el saldo de tus cuentas.`)) change("savingsGoals", (data.savingsGoals || []).filter(x => x.id !== item.id)); }}><Trash2 size={16} /></button></div></div>
+        </article>)}
+        {!data.savingsGoals?.length && <p>¿Para qué quieres ahorrar? Crea un objetivo y registra tus avances.</p>}
+        <small className="student-finance-note">Los objetivos son un seguimiento personal: aportar o retirar aquí no cambia el saldo de tus cuentas ni crea un gasto.</small>
+      </div>
+      <div className="student-panel">
+        <div className="student-toolbar"><div><h3>Gastos del mes</h3><span>{new Date(`${today.slice(0, 7)}-01T12:00:00`).toLocaleDateString("es-ES", { month: "long", year: "numeric" })} · ingresos apuntados: {money(currentMonthFinance.income)}</span></div><button onClick={() => { setBudgetDraft(spendingLimit); setModal("budget"); }}>Límite mensual</button></div>
+        {spendingLimit > 0 ? <div className="student-budget-progress"><strong>{money(currentMonthFinance.expenses)} de {money(spendingLimit)}</strong><progress aria-label="Gasto respecto al límite mensual" value={Math.min(currentMonthFinance.expenses, spendingLimit)} max={spendingLimit} /><span>{currentMonthFinance.expenses > spendingLimit ? `Has superado el límite por ${money(currentMonthFinance.expenses - spendingLimit)}.` : `Te quedan ${money(spendingLimit - currentMonthFinance.expenses)} hasta el límite.`}</span></div> : <p>Aún no has establecido un límite mensual de gasto.</p>}
+        {currentMonthFinance.categories.length > 0 && <div className="student-category-list"><strong>En qué has gastado</strong>{currentMonthFinance.categories.map(item => <div key={item.category}><span>{item.category}</span><strong>{money(item.amount)}</strong></div>)}</div>}
       </div>
       {availableIncome.length > 0 && <div className="student-panel">
         <div className="student-toolbar"><div><h3>Ganancias pendientes de añadir</h3><span>Meses cerrados · importe neto de RefFlow</span></div></div>
@@ -213,11 +246,11 @@ export function StudentHub({ value, onChange, jump, refereeEarnings = [] }: { va
         <div className="student-toolbar"><h3>Mis cuentas</h3><button onClick={() => { setAccount({ id: uid(), name: "", balance: 0, icon: "💳" }); setModal("account"); }}><Plus size={16} /> Cuenta</button></div>
         {data.accounts.map(a => <div className="student-row" key={a.id}><span className="student-habit-icon">{a.icon}</span><button className="student-row-main" onClick={() => openAccount(a)}><strong>{a.name}</strong><small>Editar saldo actual</small></button><strong>{money(balance(a.id))}</strong></div>)}
         <div className="student-inline student-actions"><button onClick={() => { setTransaction({ id: uid(), accountId: data.accounts[0]?.id || "", type: "gasto", amount: 0, title: "", date: today }); setModal("transaction"); }}>Apuntar gasto</button><button onClick={() => { setTransaction({ id: uid(), accountId: data.accounts[0]?.id || "", type: "ingreso", amount: 0, title: "", date: today }); setModal("transaction"); }}>Apuntar ingreso</button></div>
-        {data.transactions.slice(0, 30).map(t => <div className="student-row student-money-row" key={t.id}><span className="student-badge">{dateLabel(t.date)}</span><strong className="student-row-main">{t.title || t.type}</strong><span>{t.type === "gasto" ? "−" : "+"}{money(t.amount)}</span><button type="button" onClick={() => { setTransaction(t); setModal("transaction"); }}>Editar</button><button aria-label="Borrar movimiento" onClick={() => { if (window.confirm("¿Eliminar este movimiento?")) change("transactions", data.transactions.filter(x => x.id !== t.id)); }}><Trash2 size={16} /></button></div>)}
+        {data.transactions.slice(0, 30).map(t => <div className="student-row student-money-row" key={t.id}><span className="student-badge">{dateLabel(t.date)}</span><strong className="student-row-main">{t.title || t.type}<small>{t.type === "gasto" ? t.category || "Otros" : "Ingreso"}</small></strong><span>{t.type === "gasto" ? "−" : "+"}{money(t.amount)}</span><button type="button" onClick={() => { setTransaction(t); setModal("transaction"); }}>Editar</button><button aria-label="Borrar movimiento" onClick={() => { if (window.confirm("¿Eliminar este movimiento?")) change("transactions", data.transactions.filter(x => x.id !== t.id)); }}><Trash2 size={16} /></button></div>)}
       </div>
     </div>}
 
-    {modal && <div className="student-modal-backdrop" onClick={close}><div className="student-modal" role="dialog" aria-modal="true" aria-label="Editar estudiante" onClick={e => e.stopPropagation()}><div className="student-toolbar"><h3>{({ exam: "Añadir examen", event: "Plan", account: "Cuenta", transaction: "Movimiento", schedule: "Horario semanal" } as const)[modal]}</h3><button onClick={close}>Cerrar</button></div>
+    {modal && <div className="student-modal-backdrop" onClick={close}><div className="student-modal" role="dialog" aria-modal="true" aria-label="Editar estudiante" onClick={e => e.stopPropagation()}><div className="student-toolbar"><h3>{({ exam: "Añadir examen", event: "Plan", account: "Cuenta", transaction: "Movimiento", schedule: "Horario semanal", goal: "Objetivo de ahorro", contribution: contribution.direction === "add" ? "Aportar al objetivo" : "Retirar del objetivo", budget: "Límite mensual" } as const)[modal]}</h3><button onClick={close}>Cerrar</button></div>
       {modal === "exam" && <form className="student-form" onSubmit={e => { e.preventDefault(); saveExam(); }}>
         {examDraft.date && !examDateEdit ? <div className="student-exam-date"><span>Fecha detectada: <strong>{parseDate(examDraft.date).toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" })}</strong>{examDraft.time ? ` · ${examDraft.time}` : ""}</span><button type="button" onClick={() => setExamDateEdit(true)}>Corregir fecha</button></div> : <label>Fecha del examen<input required type="date" value={examDraft.date} onChange={e => setExamDraft({ ...examDraft, date: e.target.value })} /></label>}
         <label>Asignatura<input required autoFocus value={examDraft.subject} onChange={e => setExamDraft({ ...examDraft, subject: e.target.value })} list="student-exam-subjects" placeholder="Ej.: Física" /></label>
@@ -227,7 +260,24 @@ export function StudentHub({ value, onChange, jump, refereeEarnings = [] }: { va
       {modal === "event" && !event.date && <p className="student-date-needed">Indica una fecha para este plan. No se añadirá al día de hoy automáticamente.</p>}
       {modal === "event" && <form onSubmit={e => { e.preventDefault(); saveEvent(); }} className="student-form"><label>Título<input required value={event.title} onChange={e => setEvent({ ...event, title: e.target.value })} /></label><label>Tipo<select value={event.kind} onChange={e => setEvent({ ...event, kind: e.target.value })}>{["Examen", "Entrega", "Clase", "Proyecto", "Cita", "Cumpleaños", "Deporte", "Quedada", "Trabajo", "Recordatorio", "Otro"].map(x => <option key={x}>{x}</option>)}</select></label><div className="student-two"><label>Fecha<input required type="date" value={event.date} onChange={e => setEvent({ ...event, date: e.target.value })} /></label><label>Hora<input type="time" value={event.time} onChange={e => setEvent({ ...event, time: e.target.value })} /></label></div><label>Asignatura<input value={event.subject} onChange={e => setEvent({ ...event, subject: e.target.value })} /></label><label>Temario o detalles<textarea rows={2} value={event.syllabus} onChange={e => setEvent({ ...event, syllabus: e.target.value })} /></label><label>Lugar<input value={event.place} onChange={e => setEvent({ ...event, place: e.target.value })} /></label><label>Nota obtenida<input value={event.grade} onChange={e => setEvent({ ...event, grade: e.target.value })} /></label><label>Repetir<select value={event.repeat} onChange={e => setEvent({ ...event, repeat: e.target.value })}>{["No", "Cada día", "De lunes a viernes", "Cada semana", "Cada mes", "Cada año"].map(x => <option key={x}>{x}</option>)}</select></label><label>Avisarme antes<select value={event.reminders[0] ?? 0} onChange={e => setEvent({ ...event, reminders: Number(e.target.value) ? [Number(e.target.value)] : [] })}><option value="0">Sin aviso</option><option value="1">1 día</option><option value="2">2 días</option><option value="7">1 semana</option></select></label><label>Notas<textarea rows={2} value={event.notes} onChange={e => setEvent({ ...event, notes: e.target.value })} /></label><label className="student-check"><input type="checkbox" checked={event.done} onChange={e => setEvent({ ...event, done: e.target.checked })} /> Completado</label><div className="student-inline"><button type="submit" className="student-main-action">Guardar</button>{data.events.some(x => x.id === event.id) && <button type="button" onClick={() => { if (window.confirm("¿Eliminar plan?")) { change("events", data.events.filter(x => x.id !== event.id)); close(); } }}>Eliminar</button>}</div></form>}
       {modal === "account" && <form onSubmit={e => { e.preventDefault(); saveMoney(); }} className="student-form"><label>Nombre<input required value={account.name} onChange={e => setAccount({ ...account, name: e.target.value })} /></label><label>Saldo actual<input type="number" step="0.01" value={account.balance} onChange={e => setAccount({ ...account, balance: Number(e.target.value) || 0 })} /></label><label>Tipo<select value={account.icon} onChange={e => setAccount({ ...account, icon: e.target.value })}>{["💳", "💵", "📱", "🐷", "🏦", "🎁"].map(x => <option key={x}>{x}</option>)}</select></label><button type="submit" className="student-main-action">Guardar cuenta</button></form>}
-      {modal === "transaction" && <form onSubmit={e => { e.preventDefault(); saveMoney(); }} className="student-form"><label>Tipo<select disabled={Boolean(transaction.sourceKey)} value={transaction.type} onChange={e => setTransaction({ ...transaction, type: e.target.value as Transaction["type"] })}><option value="gasto">Gasto</option><option value="ingreso">Ingreso</option></select></label><label>Cuenta<select required value={transaction.accountId} onChange={e => setTransaction({ ...transaction, accountId: e.target.value })}>{data.accounts.length === 0 && <option value="">Añade una cuenta primero</option>}{data.accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label><label>Cantidad (€)<input required type="number" min="0.01" step="0.01" value={transaction.amount || ""} onChange={e => setTransaction({ ...transaction, amount: Number(e.target.value) })} /></label><label>Concepto<input value={transaction.title} onChange={e => setTransaction({ ...transaction, title: e.target.value })} /></label><label>Fecha<input type="date" value={transaction.date} onChange={e => setTransaction({ ...transaction, date: e.target.value })} /></label><button type="submit" className="student-main-action">Guardar movimiento</button></form>}
+      {modal === "transaction" && <form onSubmit={e => { e.preventDefault(); saveMoney(); }} className="student-form"><label>Tipo<select disabled={Boolean(transaction.sourceKey)} value={transaction.type} onChange={e => setTransaction({ ...transaction, type: e.target.value as Transaction["type"], category: e.target.value === "ingreso" ? undefined : transaction.category })}><option value="gasto">Gasto</option><option value="ingreso">Ingreso</option></select></label>{transaction.type === "gasto" && <label>Categoría<select value={transaction.category || "Otros"} onChange={e => setTransaction({ ...transaction, category: e.target.value as ExpenseCategory })}>{EXPENSE_CATEGORIES.map(category => <option key={category}>{category}</option>)}</select></label>}<label>Cuenta<select required value={transaction.accountId} onChange={e => setTransaction({ ...transaction, accountId: e.target.value })}>{data.accounts.length === 0 && <option value="">Añade una cuenta primero</option>}{data.accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label><label>Cantidad (€)<input required type="number" min="0.01" step="0.01" value={transaction.amount || ""} onChange={e => setTransaction({ ...transaction, amount: Number(e.target.value) })} /></label><label>Concepto<input value={transaction.title} onChange={e => setTransaction({ ...transaction, title: e.target.value })} /></label><label>Fecha<input type="date" value={transaction.date} onChange={e => setTransaction({ ...transaction, date: e.target.value })} /></label><button type="submit" className="student-main-action">Guardar movimiento</button></form>}
+      {modal === "goal" && <form className="student-form" onSubmit={e => { e.preventDefault(); saveMoney(); }}>
+        <label>¿Para qué ahorras?<input required value={goal.title} onChange={e => setGoal({ ...goal, title: e.target.value })} placeholder="Ej.: un viaje" /></label>
+        <label>Meta (€)<input required type="number" min="0.01" step="0.01" value={goal.target || ""} onChange={e => setGoal({ ...goal, target: Number(e.target.value) })} /></label>
+        <label>Fecha orientativa (opcional)<input type="date" value={goal.targetDate} onChange={e => setGoal({ ...goal, targetDate: e.target.value })} /></label>
+        <button type="submit" className="student-main-action">Guardar objetivo</button>
+      </form>}
+      {modal === "contribution" && <form className="student-form" onSubmit={e => { e.preventDefault(); saveMoney(); }}>
+        <p>Objetivo: {(data.savingsGoals || []).find(item => item.id === contribution.goalId)?.title || "—"}. Este registro no modifica el saldo de tus cuentas.</p>
+        <label>Cantidad (€)<input autoFocus required type="number" min="0.01" step="0.01" max={contribution.direction === "remove" ? (data.savingsGoals || []).find(item => item.id === contribution.goalId)?.saved : undefined} value={contribution.amount || ""} onChange={e => setContribution({ ...contribution, amount: Number(e.target.value) })} /></label>
+        <button type="submit" className="student-main-action">{contribution.direction === "add" ? "Añadir al objetivo" : "Restar del objetivo"}</button>
+      </form>}
+      {modal === "budget" && <form className="student-form" onSubmit={e => { e.preventDefault(); saveMoney(); }}>
+        <p>Se compara con los gastos apuntados durante el mes actual. El contador comienza de nuevo cada mes.</p>
+        <label>Límite de gasto mensual (€)<input autoFocus required type="number" min="0" step="0.01" value={budgetDraft} onChange={e => setBudgetDraft(Number(e.target.value))} /></label>
+        <small>Pon 0 para quitar el límite.</small>
+        <button type="submit" className="student-main-action">Guardar límite</button>
+      </form>}
       {modal === "schedule" && <div className="student-form">
         <p>Horario de clases fijo (lunes a viernes)</p>
         <div className="student-two">
