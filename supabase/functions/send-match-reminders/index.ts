@@ -5,11 +5,17 @@ import webpush from "npm:web-push@3.6.7";
 type Reminder = { user_id: string; match_id: string; title: string; body: string; url: string };
 type Subscription = { id: string; endpoint: string; p256dh: string; auth: string };
 
-Deno.serve(async () => {
+Deno.serve(async (request) => {
+  if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
+  const cronToken = request.headers.get("x-refflow-cron-token");
+  if (!cronToken || cronToken.length > 256) return new Response("Unauthorized", { status: 401 });
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if (!supabaseUrl || !serviceRoleKey) return new Response("Missing configuration", { status: 500 });
   const supabase = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false } });
+
+  const { data: authorized, error: authorizationError } = await supabase.rpc("is_valid_refflow_cron_token", { provided: cronToken });
+  if (authorizationError || authorized !== true) return new Response("Unauthorized", { status: 401 });
 
   const { data: vapid, error: vapidError } = await supabase.rpc("get_push_vapid_config").single();
   if (vapidError || !vapid?.public_key || !vapid?.private_key) return new Response("Missing VAPID keys", { status: 500 });

@@ -16,7 +16,12 @@ self.addEventListener("push", (event) => {
 });
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const target = new URL(event.notification.data?.url || "/?view=calendario", self.location.origin).href;
+  const fallback = new URL("/?view=calendario", self.location.origin);
+  let target = fallback.href;
+  try {
+    const requested = new URL(event.notification.data?.url || fallback.href, self.location.origin);
+    if (requested.origin === self.location.origin && /^https?:$/.test(requested.protocol)) target = requested.href;
+  } catch { /* Ignore malformed push URLs. */ }
   event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
     const existing = windows.find((client) => new URL(client.url).origin === self.location.origin);
     if (existing) { existing.navigate(target); return existing.focus(); }

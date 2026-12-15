@@ -77,6 +77,7 @@ import { StudentHub, studentEventOccurs, type StudentData } from "@/components/s
 import { makeStudentReminders } from "@/lib/student-reminders";
 import { DEFAULT_DAILY_SUMMARY_TIMES, makeDailySummaries } from "@/lib/daily-summary";
 import { videoChannelTopic, type VideoCommand, type VideoPlaybackState } from "@/lib/video-sync";
+import { safeFbclmLink } from "@/lib/safe-links";
 import {
   findMatchForVideoTitle,
   findRecordedGameForMatch,
@@ -559,8 +560,8 @@ const seasonIdFor = (name: string) => {
 };
 const normalizeMatch = (match: Match): Match => ({
   ...match,
-  fbclmUrl: fbclmUrlForMatchNumber(match.matchNumber) || match.fbclmUrl,
-  fbclmSearchUrl: match.matchNumber ? undefined : match.fbclmSearchUrl,
+  fbclmUrl: fbclmUrlForMatchNumber(match.matchNumber) || safeFbclmLink(match.fbclmUrl),
+  fbclmSearchUrl: match.matchNumber ? undefined : safeFbclmLink(match.fbclmSearchUrl),
   shirtRecommendation:
     match.shirtRecommendation === "pink"
       ? "shirt1"
@@ -4726,10 +4727,10 @@ export default function RefFlow() {
                               )}
                             </span>
                           </div>
-                          {(match.fbclmUrl || match.fbclmSearchUrl) && (
+                          {safeFbclmLink(match.fbclmUrl || match.fbclmSearchUrl) && (
                             <a
                               className={`fbclm-match-link ${match.fbclmUrl ? "found" : "search"}`}
-                              href={match.fbclmUrl || match.fbclmSearchUrl}
+                              href={safeFbclmLink(match.fbclmUrl || match.fbclmSearchUrl)}
                               target="_blank"
                               rel="noreferrer"
                             >
@@ -4895,10 +4896,10 @@ export default function RefFlow() {
                             </td>
                             <td>
                               <div className="row-actions">
-                                {(m.fbclmUrl || m.fbclmSearchUrl) && (
+                                {safeFbclmLink(m.fbclmUrl || m.fbclmSearchUrl) && (
                                   <a
                                     className={`fbclm-row-link ${m.fbclmUrl ? "found" : "search"}`}
-                                    href={m.fbclmUrl || m.fbclmSearchUrl}
+                                    href={safeFbclmLink(m.fbclmUrl || m.fbclmSearchUrl)}
                                     target="_blank"
                                     rel="noreferrer"
                                     aria-label={
@@ -5114,7 +5115,7 @@ export default function RefFlow() {
                               </span>
                             </button>
                             <a
-                              href={selectedGame.youtubeUrl}
+                              href={`https://www.youtube.com/watch?v=${encodeURIComponent(selectedGame.youtubeId)}`}
                               target="_blank"
                               rel="noreferrer"
                             >
