@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { adjustSavedAmount, goalPercentage, monthlyFinanceSummary } from "../lib/student-finance.ts";
+import { accountMovementTotal, adjustSavedAmount, goalPercentage, monthlyFinanceSummary } from "../lib/student-finance.ts";
 
 test("monthly income and expenses stay separate and old uncategorized expenses are shown", () => {
   const summary = monthlyFinanceSummary([
@@ -21,4 +21,15 @@ test("goal contributions and withdrawals do not overdraw the tracked amount", ()
   assert.equal(adjustSavedAmount(10, -1, "add"), null);
   assert.equal(goalPercentage(25, 100), 25);
   assert.equal(goalPercentage(120, 100), 100);
+});
+
+test("transfers move money between accounts without changing the total or monthly income and expenses", () => {
+  const movements = [{ accountId: "a", type: "ingreso", amount: 10.1, date: "2026-12-01" }];
+  const transfers = [{ id: "t", fromAccountId: "a", toAccountId: "b", amount: 3.25, date: "2026-12-02", title: "Ahorro" }];
+  assert.equal(accountMovementTotal("a", movements, transfers), 6.85);
+  assert.equal(accountMovementTotal("b", movements, transfers), 3.25);
+  assert.equal(accountMovementTotal("a", movements, transfers) + accountMovementTotal("b", movements, transfers), 10.1);
+  assert.deepEqual(monthlyFinanceSummary(movements, "2026-12"), { income: 10.1, expenses: 0, categories: [] });
+  assert.equal(accountMovementTotal("a", movements, []), 10.1);
+  assert.equal(accountMovementTotal("b", movements, []), 0);
 });

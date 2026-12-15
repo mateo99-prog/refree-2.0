@@ -2,6 +2,13 @@ export const EXPENSE_CATEGORIES = ["Comida", "Transporte", "Ocio", "Estudios", "
 export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
 
 type Movement = { type: "gasto" | "ingreso"; amount: number; date: string; category?: string };
+export type AccountTransfer = { id: string; fromAccountId: string; toAccountId: string; amount: number; date: string; title: string };
+
+export function accountMovementTotal(accountId: string, movements: (Movement & { accountId: string })[], transfers: AccountTransfer[] = []) {
+  const movementCents = movements.filter(item => item.accountId === accountId).reduce((sum, item) => sum + (item.type === "ingreso" ? 1 : -1) * Math.round(item.amount * 100), 0);
+  const transferCents = transfers.reduce((sum, item) => sum + (item.toAccountId === accountId ? Math.round(item.amount * 100) : 0) - (item.fromAccountId === accountId ? Math.round(item.amount * 100) : 0), 0);
+  return (movementCents + transferCents) / 100;
+}
 
 export function monthlyFinanceSummary(movements: Movement[], month: string) {
   const categories = new Map<string, number>();
